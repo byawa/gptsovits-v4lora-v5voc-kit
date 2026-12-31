@@ -1,0 +1,36 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+gptsovits/
+
+# Cloned upstream repo & runtime caches
+GPT-SoVITS/
+pretrained_models/
+logs/
+TEMP/
+nltk_data/
+
+# Model weights & binaries
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.pt
+
+# Audio & dataset files
+*.wav
+*.ogg
+*.mp3
+*.flac
+*.list
+*.tsv
+datasets/
+outputs/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

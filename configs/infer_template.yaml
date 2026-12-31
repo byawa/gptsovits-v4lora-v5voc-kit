@@ -1,0 +1,10 @@
+# Sanitized inference configuration template (v4 base slot)
+# Place fine-tuned weights as noted in README.md and use scripts/infer_v4lora_v5voc.py
+custom:
+  bert_base_path: GPT_SoVITS/pretrained_models/chinese-roberta-wwm-ext-large
+  cnhuhbert_base_path: GPT_SoVITS/pretrained_models/chinese-hubert-base
+  device: cuda
+  is_half: true
+  t2s_weights_path: GPT_weights_v2Pro/sakuya-e4.ckpt
+  version: v4
+  vits_weights_path: GPT_SoVITS/pretrained_models/gsv-v4-pretrained/s2Gv4.pth
