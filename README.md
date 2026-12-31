@@ -1,5 +1,7 @@
 # GPT-SoVITS Pure Japanese Character TTS Deployment (`v4 LoRA + v5 Vocoder`)
 
+**English** | [简体中文](./README_zh.md)
+
 Lightweight, reproducible inference & single-GPU Windows deployment kit for Japanese character TTS on **NVIDIA RTX 50-series (Blackwell `sm_120`, 8 GB VRAM)** using GPT-SoVITS **GPT (`s1v3`) + `v4` LoRA + `v5` 48 kHz Vocoder**.
 
 > **Research & Non-Commercial Notice**: This repository contains deployment scripts, sanitized configuration templates, and engineering troubleshooting guides only. No game audio, transcripts, or copyrighted character assets are included. Intended strictly for non-commercial technical research and personal voice-synthesis study.

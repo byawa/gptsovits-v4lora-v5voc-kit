@@ -1,5 +1,7 @@
 # GPT-SoVITS Agent Troubleshooting & Deployment Playbook
 
+**English** | [简体中文](./AGENT_TROUBLESHOOTING_zh.md)
+
 > Structured engineering reference for AI agents and developers deploying **GPT-SoVITS** (`v2Pro` / `v4` LoRA / `v5` Vocoder) on **Windows + Python 3.10 + PyTorch 2.11+cu128 + RTX 50-series (Blackwell `sm_120`, 8 GB VRAM)** without modifying upstream `GPT-SoVITS/` source code.
 
 ---
