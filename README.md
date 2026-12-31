@@ -1,14 +1,16 @@
-# GPT-SoVITS Pure Japanese Character TTS Deployment (`v4 LoRA + v5 Vocoder`)
+# Sakuya (Minakami Sakuya) GPT-SoVITS Pure Japanese TTS Deployment (`v4 LoRA + v5 Vocoder`)
 
 **English** | [简体中文](./README_zh.md)
 
-Lightweight, reproducible inference & single-GPU Windows deployment kit for Japanese character TTS on **NVIDIA RTX 50-series (Blackwell `sm_120`, 8 GB VRAM)** using GPT-SoVITS **GPT (`s1v3`) + `v4` LoRA + `v5` 48 kHz Vocoder**.
+Lightweight, reproducible inference & single-GPU Windows deployment kit for **Minakami Sakuya** (**皆神沙久耶 / 皆神 さくや**) from the visual novel ***Tasogare no Sinsemilla*** (**《黄昏的禁忌之药》 / 《黄昏のシンセミア》**), targeting **NVIDIA RTX 50-series (Blackwell `sm_120`, 8 GB VRAM)** with GPT-SoVITS **GPT (`s1v3`) + `v4` LoRA + `v5` 48 kHz Vocoder**.
 
-> **Research & Non-Commercial Notice**: This repository contains deployment scripts, sanitized configuration templates, and engineering troubleshooting guides only. No game audio, transcripts, or copyrighted character assets are included. Intended strictly for non-commercial technical research and personal voice-synthesis study.
+> **Research & Non-Commercial Notice**: This repository contains deployment scripts, sanitized configuration templates, and engineering troubleshooting guides only. **No game audio, dialogue transcripts, official base models, or copyrighted character assets are included.** Fine-tuned character weights are hosted separately on Hugging Face. Intended strictly for non-commercial technical research and personal voice-synthesis study.
 
 ---
 
 ## Final Architecture Choice
+
+Character weights target **Minakami Sakuya (皆神沙久耶 / 皆神 さくや)** — *Tasogare no Sinsemilla* (《黄昏的禁忌之药》 / 《黄昏のシンセミア》).
 
 | Component | Weight / Source | Role |
 | :--- | :--- | :--- |
@@ -31,7 +33,7 @@ Lightweight, reproducible inference & single-GPU Windows deployment kit for Japa
    - `gsv-v4-pretrained/s2Gv4.pth` & `gsv-v4-pretrained/vocoder.pth`
    - `gsv-v5-pretrained/vocoder.pth` *(only `vocoder.pth` is needed from `v5`; `s2Gv5*.pth` is not required)*
    - *(Optional for training)* `s1v3.ckpt`
-3. **Download the 2 fine-tuned character weights** from Hugging Face:
+3. **Download the 2 fine-tuned weights for Minakami Sakuya** from Hugging Face:
    - **Repository**: https://huggingface.co/WhiteSpirit/sakuya-gptsovits-v4
    - Place `sakuya-e4.ckpt` -> `GPT-SoVITS/GPT_weights_v2Pro/sakuya-e4.ckpt`
    - Place `sakuya_v4_e4_s2644_l32.pth` -> `GPT-SoVITS/SoVITS_weights_v4/sakuya_v4_e4_s2644_l32.pth`
