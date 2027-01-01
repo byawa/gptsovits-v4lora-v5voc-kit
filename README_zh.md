@@ -73,8 +73,8 @@ python scripts/check_env.py --gsv-root ./GPT-SoVITS
 
 | 角色 | 语体特征 | 语料规模 | 最佳 GPT（`bs=4`） | 全流程耗时（`1A + GPT + LoRA`） | 峰值显存（训练 / 推理） | 示例权重 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **皆神沙久耶**<br/>(Minakami Sakuya / 皆神 さくや) | 敬体（`です/ます`） | `1,321` 条<br/>（`1.86 h`，GPT 保留 `1,314` 条） | `e4`（约 `1,316` 步） | 约 `24 min` *(LoRA 约 `18 min`)* | 约 `5.2 GiB` / `< 2.1 GiB` | [WhiteSpirit/sakuya-gptsovits-v4](https://huggingface.co/WhiteSpirit/sakuya-gptsovits-v4)（`CC-BY-NC-SA 4.0`） |
-| **银子**<br/>(Ginko / 銀子) | 常体（`タメ口`） | `2,620` 条<br/>（`3.56 h`） | `e6`（`3,924` 步） | **约 `59.3 min`**（`1A ~4.4m` / `GPT 6ep ~8.0m` / `LoRA 4ep ~46.9m`） | **`< 5.8 GiB`** / **`< 3.3 GiB`** | 本地横向复现基准（未公开发布） |
+| **皆神沙久耶**<br/>(Minakami Sakuya / 皆神 さくや) | 敬体（`です/ます`） | `1,321` 条<br/>（`1.86 h`，GPT 保留 `1,314` 条） | `e4`（约 `1,316` 步） | 约 `24 min` *(LoRA 约 `18 min`)* | 约 `5.2 GiB` / `< 2.1 GiB` | [WhiteSpirit/sinsemilla-gptsovits-v4 (`sakuya/`)](https://huggingface.co/WhiteSpirit/sinsemilla-gptsovits-v4/tree/main/sakuya)（`CC-BY-NC-SA 4.0`） |
+| **银子**<br/>(Ginko / 銀子) | 常体（`タメ口`） | `2,620` 条<br/>（`3.56 h`） | `e6`（`3,924` 步） | **约 `59.3 min`**（`1A ~4.4m` / `GPT 6ep ~8.0m` / `LoRA 4ep ~46.9m`） | **`< 5.8 GiB`** / **`< 3.3 GiB`** | [WhiteSpirit/sinsemilla-gptsovits-v4 (`ginko/`)](https://huggingface.co/WhiteSpirit/sinsemilla-gptsovits-v4/tree/main/ginko)（`CC-BY-NC-SA 4.0`） |
 
 > **多角色显存热切换实测**：`tts_api_server.py` 在双角色间动态切换时仅驻留单角色 GPT + LoRA 权重（切换后约 `1.8 GiB` allocated / `2.1–3.2 GiB` reserved），同时复用已替换的 `v5` 声码器。
 
@@ -119,4 +119,4 @@ python scripts/check_env.py --gsv-root ./GPT-SoVITS
 ## 开源协议
 
 - **本仓库代码与文档**：[MIT License](./LICENSE)。
-- **Hugging Face 示例权重**（`WhiteSpirit/sakuya-gptsovits-v4`）：**`CC-BY-NC-SA 4.0`**（仅限非商用技术研究与个人学习使用）。
+- **Hugging Face 示例权重**（[WhiteSpirit/sinsemilla-gptsovits-v4](https://huggingface.co/WhiteSpirit/sinsemilla-gptsovits-v4)，托管 `sakuya/` 与 `ginko/`）：**`CC-BY-NC-SA 4.0`**（仅限非商用技术研究与个人学习使用）。

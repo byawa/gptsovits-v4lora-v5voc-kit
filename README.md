@@ -73,8 +73,8 @@ Verified on **NVIDIA RTX 5060 Laptop GPU (Blackwell `sm_120`, 8 GB VRAM)** using
 
 | Character | Register | Dataset Scale | Optimal GPT (`bs=4`) | Training Time (`1A + GPT + LoRA`) | Peak VRAM (Train / Infer) | Demo Weights |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Minakami Sakuya**<br/>(皆神沙久耶 / 皆神 さくや) | Polite (`です/ます`) | `1,321` lines<br/>(`1.86 h`; `1,314` GPT-kept) | `e4` (`~1,316` steps) | `~24 min` *(SoVITS `v4 LoRA` `~18 min`)* | `~5.2 GiB` / `< 2.1 GiB` | [WhiteSpirit/sakuya-gptsovits-v4](https://huggingface.co/WhiteSpirit/sakuya-gptsovits-v4) (`CC-BY-NC-SA 4.0`) |
-| **Ginko**<br/>(银子 / 銀子) | Casual (`タメ口`) | `2,620` lines<br/>(`3.56 h`) | `e6` (`3,924` steps) | **`~59.3 min`** (`1A ~4.4m` / `GPT 6ep ~8.0m` / `LoRA 4ep ~46.9m`) | **`< 5.8 GiB`** / **`< 3.3 GiB`** | Private local verification benchmark |
+| **Minakami Sakuya**<br/>(皆神沙久耶 / 皆神 さくや) | Polite (`です/ます`) | `1,321` lines<br/>(`1.86 h`; `1,314` GPT-kept) | `e4` (`~1,316` steps) | `~24 min` *(SoVITS `v4 LoRA` `~18 min`)* | `~5.2 GiB` / `< 2.1 GiB` | [`sakuya/` on WhiteSpirit/sinsemilla-gptsovits-v4](https://huggingface.co/WhiteSpirit/sinsemilla-gptsovits-v4/tree/main/sakuya) (`CC-BY-NC-SA 4.0`) |
+| **Ginko**<br/>(银子 / 銀子) | Casual (`タメ口`) | `2,620` lines<br/>(`3.56 h`) | `e6` (`3,924` steps) | **`~59.3 min`** (`1A ~4.4m` / `GPT 6ep ~8.0m` / `LoRA 4ep ~46.9m`) | **`< 5.8 GiB`** / **`< 3.3 GiB`** | [`ginko/` on WhiteSpirit/sinsemilla-gptsovits-v4](https://huggingface.co/WhiteSpirit/sinsemilla-gptsovits-v4/tree/main/ginko) (`CC-BY-NC-SA 4.0`) |
 
 > **Hot-swap VRAM check**: Switching dynamically between two characters in `tts_api_server.py` keeps only one character's GPT + LoRA weights resident in VRAM (`~1.8 GiB` allocated / `~2.1–3.2 GiB` reserved) while reusing the `v5` vocoder.
 
@@ -119,4 +119,4 @@ Use the bundled scripts (keep generated cards local; never commit raw transcript
 ## License
 
 - **Code & Documentation**: [MIT License](./LICENSE).
-- **Hugging Face Demo Weights** (`WhiteSpirit/sakuya-gptsovits-v4`): **`CC-BY-NC-SA 4.0`** (non-commercial research and personal study only).
+- **Hugging Face Demo Weights** ([WhiteSpirit/sinsemilla-gptsovits-v4](https://huggingface.co/WhiteSpirit/sinsemilla-gptsovits-v4), hosting both `sakuya/` and `ginko/`): **`CC-BY-NC-SA 4.0`** (non-commercial research and personal study only).
