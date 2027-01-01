@@ -1,106 +1,122 @@
-# Sakuya (Minakami Sakuya) GPT-SoVITS Pure Japanese TTS Deployment (`v4 LoRA + v5 Vocoder`)
+# gptsovits-v4lora-v5voc-kit
 
 **English** | [简体中文](./README_zh.md)
 
-Lightweight, reproducible inference & single-GPU Windows deployment kit for **Minakami Sakuya** (**皆神沙久耶 / 皆神 さくや**) from the visual novel ***Tasogare no Sinsemilla*** (**《黄昏的禁忌之药》 / 《黄昏のシンセミア》**), targeting **NVIDIA RTX 50-series (Blackwell `sm_120`, 8 GB VRAM)** with GPT-SoVITS **GPT (`s1v3`) + `v4` LoRA + `v5` 48 kHz Vocoder**.
+Generic, reproducible **multi-character Japanese TTS fine-tuning & local deployment toolkit** for **GPT-SoVITS (`v4 LoRA` + runtime `v5` 48 kHz Vocoder)** targeting **Windows + NVIDIA RTX 50-series (Blackwell `sm_120`, 8 GB VRAM)** — with zero edits to upstream `GPT-SoVITS/` source code.
 
-> **Research & Non-Commercial Notice**: This repository contains deployment scripts, sanitized configuration templates, and engineering troubleshooting guides only. **No game audio, dialogue transcripts, official base models, or copyrighted character assets are included.** Fine-tuned character weights are hosted separately on Hugging Face. Intended strictly for non-commercial technical research and personal voice-synthesis study.
+> **Research & Non-Commercial Notice**: Repository code and documentation are released under the **[MIT License](./LICENSE)**. **No game audio, dialogue transcripts, official base models, or copyrighted character assets are included.** Fine-tuned demo weights hosted on Hugging Face follow their own **`CC-BY-NC-SA 4.0`** license and are intended strictly for non-commercial technical research and personal study.
 
 ---
 
-## Final Architecture Choice
+## Workflow Overview
 
-Character weights target **Minakami Sakuya (皆神沙久耶 / 皆神 さくや)** — *Tasogare no Sinsemilla* (《黄昏的禁忌之药》 / 《黄昏のシンセミア》).
+```mermaid
+flowchart LR
+    A["Cleaned .list + 44.1 kHz WAVs"] --> B["mine_ref_audio.py<br/>(4-8s acoustic screening)"]
+    A --> C["analyze_style_card.py<br/>(local register & style card)"]
+    A --> D["GPT (s1v3) via launch_s1_single_gpu.py<br/>+ SoVITS v4 LoRA (rank 32)"]
+    B --> E["characters/&lt;id&gt;.yaml"]
+    C --> E
+    D --> E
+    E --> F["tts_api_server.py / start_tts.bat<br/>(Single-char VRAM hot-swap + Web UI / API)"]
+```
+
+---
+
+## Architecture Choice (`v4 LoRA + v5 Vocoder`)
 
 | Component | Weight / Source | Role |
 | :--- | :--- | :--- |
-| **GPT (T2S)** | `sakuya-e4.ckpt` *(fine-tuned, epoch 4)* | Semantic token prediction (`e4` avoids high-epoch prosody rigidity) |
+| **GPT (T2S)** | Fine-tuned `s1v3.ckpt` | Semantic token prediction (tuned by **effective update steps**, not a fixed epoch) |
 | **SoVITS Base** | Official `gsv-v4-pretrained/s2Gv4.pth` | 48 kHz CFM acoustic backbone |
-| **SoVITS LoRA** | `sakuya_v4_e4_s2644_l32.pth` *(rank 32, epoch 4)* | Speaker timbre adaptation without 32 kHz `v2Pro` buzz |
-| **Vocoder** | Official `gsv-v5-pretrained/vocoder.pth` *(swapped at runtime)* | Drops directly onto `v4` (`strict=True`, 194 keys) for cleaner high-frequency fidelity |
+| **SoVITS LoRA** | Fine-tuned `v4` LoRA (`rank=32`, `e4`) | Speaker timbre adaptation without 32 kHz `v2Pro` buzz |
+| **Vocoder** | Official `gsv-v5-pretrained/vocoder.pth` *(swapped at runtime)* | Same 194-key `Generator` topology as `v4`, loaded with `strict=True` for cleaner highs |
 
-> **Note on `gsv-v4-pretrained/vocoder.pth`**: Upstream `TTS.__init__` loads `gsv-v4-pretrained/vocoder.pth` during `v4` initialization before runtime replacement, so keep `gsv-v4-pretrained/vocoder.pth` on disk alongside `gsv-v5-pretrained/vocoder.pth` when keeping upstream `GPT-SoVITS/` unmodified.
-
----
-
-## Weights Setup (Hugging Face + Official Base Models)
-
-1. **Clone upstream [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)** into `./GPT-SoVITS/` (do not modify upstream source).
-2. **Download official pretrained base models** into `GPT-SoVITS/GPT_SoVITS/pretrained_models/`:
-   - `chinese-hubert-base/`
-   - `chinese-roberta-wwm-ext-large/`
-   - `fast_langdetect/` (`lid.176.bin`, `lid.176.ftz`)
-   - `gsv-v4-pretrained/s2Gv4.pth` & `gsv-v4-pretrained/vocoder.pth`
-   - `gsv-v5-pretrained/vocoder.pth` *(only `vocoder.pth` is needed from `v5`; `s2Gv5*.pth` is not required)*
-   - *(Optional for training)* `s1v3.ckpt`
-3. **Download the 2 fine-tuned weights for Minakami Sakuya** from Hugging Face:
-   - **Repository**: https://huggingface.co/WhiteSpirit/sakuya-gptsovits-v4
-   - Place `sakuya-e4.ckpt` -> `GPT-SoVITS/GPT_weights_v2Pro/sakuya-e4.ckpt`
-   - Place `sakuya_v4_e4_s2644_l32.pth` -> `GPT-SoVITS/SoVITS_weights_v4/sakuya_v4_e4_s2644_l32.pth`
+> **Keep `gsv-v4-pretrained/vocoder.pth` on disk**: Upstream `TTS.__init__` loads it during `v4` initialization before runtime replacement with `gsv-v5-pretrained/vocoder.pth`.
 
 ---
 
 ## Quickstart (Windows, Python 3.10 + CUDA 12.8)
 
-```powershell
-$env:PYTORCH_CUDA_ALLOC_CONF = "expandable_segments:True"
-$env:TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD = "1"
-$env:NLTK_DATA = "<PATH_TO_NLTK_DATA>"
-$env:CUDAGraph = "0"   # Required on Blackwell sm_120 to avoid ~18s stall
+### 1. Prepare upstream `GPT-SoVITS` & official base models
+Clone [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) into `./GPT-SoVITS/` (do not modify upstream source), and place these official models in `GPT-SoVITS/GPT_SoVITS/pretrained_models/`:
+- `chinese-hubert-base/`, `chinese-roberta-wwm-ext-large/`, `fast_langdetect/` (`lid.176.bin`, `lid.176.ftz`)
+- `gsv-v4-pretrained/s2Gv4.pth` & `gsv-v4-pretrained/vocoder.pth`
+- `gsv-v5-pretrained/vocoder.pth` *(only `vocoder.pth` is needed from `v5`)*
+- `s1v3.ckpt` *(needed for GPT training)*
 
-python scripts/infer_v4lora_v5voc.py `
-  --gsv-root ./GPT-SoVITS `
-  --gpt-weights ./GPT-SoVITS/GPT_weights_v2Pro/sakuya-e4.ckpt `
-  --v4-base ./GPT-SoVITS/GPT_SoVITS/pretrained_models/gsv-v4-pretrained/s2Gv4.pth `
-  --v4-lora ./GPT-SoVITS/SoVITS_weights_v4/sakuya_v4_e4_s2644_l32.pth `
-  --v5-vocoder ./GPT-SoVITS/GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth `
-  --ref-wav ./path/to/reference.wav `
-  --prompt-text "<REFERENCE_TRANSCRIPT_JA>" `
-  --text "<TARGET_TEXT_JA>" `
-  --out ./outputs/sample.wav
+### 2. Run the environment & model health check
+```powershell
+$env:CUDAGraph = "0"   # Required on Blackwell sm_120 to avoid ~18s stalls
+$env:TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD = "1"
+$env:PYTORCH_CUDA_ALLOC_CONF = "expandable_segments:True"
+
+python scripts/check_env.py --gsv-root ./GPT-SoVITS
 ```
 
----
+### 3. Add a character YAML config
+Copy [characters/example.yaml](./characters/example.yaml) to `characters/<character_id>.yaml` and fill in your local GPT/LoRA weights, emotion reference WAVs (`4–8s`, never attenuated/normalized), and optional local style card path.
+*(All `characters/*.yaml` files except `example.yaml` are gitignored automatically.)*
 
-## Documentation Index
-
-- **[AGENT_TROUBLESHOOTING.md](./AGENT_TROUBLESHOOTING.md)** — Structured **Symptom -> Root Cause -> Deterministic Fix** playbook designed for AI coding agents and reproducibility on Windows / RTX 50-series GPUs.
-- **[configs/infer_template.yaml](./configs/infer_template.yaml)** — Sanitized `TTS_Config` YAML template (`v4` base slot).
-- **[scripts/infer_v4lora_v5voc.py](./scripts/infer_v4lora_v5voc.py)** — Standalone production inference wrapper with T2S early-abort, 4-tier silence-loop fallback, downward `-1.0 dBFS` peak ceiling, and `0.3s` trailing silence trim.
-- **[scripts/launch_s1_single_gpu.py](./scripts/launch_s1_single_gpu.py)** — Windows single-GPU GPT (`s1_train.py`) launcher bypassing `DDPStrategy(gloo)` crash.
-
----
-
-## Cross-Character Reproducibility Benchmark
-
-The same **`GPT (s1v3) + SoVITS v4 LoRA (rank 32, e4) + runtime v5 Vocoder`** recipe and Windows/Blackwell workarounds were reproduced with zero recipe changes on a second Japanese character dataset (**~3.56 hours / 2,620 utterances**, single-GPU RTX 5060 Laptop 8 GB):
-
-| Stage | Config | Elapsed Time | Peak VRAM (`nvidia-smi` / PyTorch) | Notes |
-| :--- | :--- | :---: | :---: | :--- |
-| **1A Feature Extraction** | `version=v4`, `s2Gv4.pth` | `~4.4 min` (`263.6s`) | — | `2,620 / 2,620` (0% loss) |
-| **1Bb GPT (`s1v3`)** | `bs=4`, `6 epochs`, `save_every=2`, single-GPU launcher | `~8.0 min` (`482.3s`) | `5,780 MiB` (`< 5.7 GiB`) | `654` steps/epoch; `e4=2,616`, `e6=3,924` steps |
-| **1Ba SoVITS `v4 LoRA`** | `bs=2`, `rank=32`, `4 epochs`, `grad_ckpt=True`, `fp16` | `~46.9 min` (`2,815.3s`) | `5,611 MiB` (`< 5.5 GiB`) | Zero OOM; `e2/e4` saved cleanly |
-| **Total Training Pipeline** | End-to-end (`1A + GPT + LoRA`) | **`~59.3 min`** (`~60 min`) | **`< 5.8 GiB`** | Zero source edits required |
-| **Inference (`v4 LoRA + v5 Voc`)** | `CUDAGraph=0`, `48 kHz`, `cut0` + 4-tier guard | `~5.1–8.2s` (Tier 1) | **`< 3.3 GiB`** (`alloc 3.14 / reserved 3.22 GiB`) | `strict=True` vocoder swap verified |
+### 4. Launch the multi-character Web UI & API
+Double-click **`start_tts.bat`** (or run `python tts_api_server.py`). Once `/health` returns `200 OK`, your browser opens automatically at `http://127.0.0.1:9880`:
+- `GET /characters` — auto-discovered characters from `characters/*.yaml`
+- `GET /emotions?character=<id>` — emotion presets for that character
+- `POST /tts` — synthesizes `48 kHz` WAV with single-character VRAM hot-swap, T2S early-abort, `max_silence_sec <= 1.5s` 4-tier guard, downward `-1.0 dBFS` peak ceiling, and `0.3s` tail trim (`outputs/<id>_tts/`)
+- `POST /translate` — optional OpenAI-compatible LLM translation/rewriting injected with the character's local style card
 
 ---
 
-## GPT Epoch Selection: Tune by Total Update Steps, Not a Fixed Epoch
+## Benchmarks & Demo Weights
 
-Do **not** hard-code `epoch=4` across characters. Under `batch_size=4`, GPT (`s1v3`) convergence and emotional responsiveness depend strongly on **effective update steps**, dataset size, and speaking-style variance:
+Verified on **NVIDIA RTX 5060 Laptop GPU (Blackwell `sm_120`, 8 GB VRAM)** using two characters from ***Tasogare no Sinsemilla*** (**《黄昏的禁忌之药》 / 《黄昏のシンセミア》**):
 
-- **Polite register (`です/ます`), ~1.86 h / 1,321 utterances** (`1,314` kept after GPT length filtering, `~329` steps/epoch): **`e4` (`~1,316` steps)** hit the sweet spot—earlier epochs (`e2–e3`) showed weaker pause naturalness, while later epochs (`e5–e6`, `e8`, `e12`) sped up and grew rigid.
-- **Casual register (`タメ口`), ~3.56 h / 2,620 utterances** (`654` steps/epoch): **`e4` (`2,616` steps)** felt slightly under-tuned, whereas **`e6` (`3,924` steps)** delivered noticeably tighter pacing and stronger emotional tension during blind tests.
-- **Practical takeaway**: Always save checkpoints every `1–2` epochs (e.g., `e4` and `e6`, tracking `~1,300–4,000` updates at `bs=4` depending on corpus scale and prosody diversity) and pick the checkpoint via **in-character blind listening** rather than blindly locking `epoch=4`.
+| Character | Register | Dataset Scale | Optimal GPT (`bs=4`) | Training Time (`1A + GPT + LoRA`) | Peak VRAM (Train / Infer) | Demo Weights |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **Minakami Sakuya**<br/>(皆神沙久耶 / 皆神 さくや) | Polite (`です/ます`) | `1,321` lines<br/>(`1.86 h`; `1,314` GPT-kept) | `e4` (`~1,316` steps) | `~24 min` *(SoVITS `v4 LoRA` `~18 min`)* | `~5.2 GiB` / `< 2.1 GiB` | [WhiteSpirit/sakuya-gptsovits-v4](https://huggingface.co/WhiteSpirit/sakuya-gptsovits-v4) (`CC-BY-NC-SA 4.0`) |
+| **Ginko**<br/>(银子 / 銀子) | Casual (`タメ口`) | `2,620` lines<br/>(`3.56 h`) | `e6` (`3,924` steps) | **`~59.3 min`** (`1A ~4.4m` / `GPT 6ep ~8.0m` / `LoRA 4ep ~46.9m`) | **`< 5.8 GiB`** / **`< 3.3 GiB`** | Private local verification benchmark |
+
+> **Hot-swap VRAM check**: Switching dynamically between two characters in `tts_api_server.py` keeps only one character's GPT + LoRA weights resident in VRAM (`~1.8 GiB` allocated / `~2.1–3.2 GiB` reserved) while reusing the `v5` vocoder.
 
 ---
 
-## Decoupling Timbre from Persona: Why You Need a Character Style Card
+## GPT Epoch Selection: Tune by Effective Update Steps
 
-Acoustic and T2S fine-tuning capture **timbre, pitch range, and baseline vocal habits**, while a character's perceived *persona* depends heavily on the **linguistic register** of the input text (for example, polite `です/ます` vs. casual `タメ口`).
+Do **not** hard-code `epoch=4` across characters. Under `batch_size=4`, GPT (`s1v3`) responsiveness depends strongly on **effective update steps**, corpus scale, and speaking-style variance:
+- Smaller polite corpus (`1,321` lines, `~329` steps/epoch): **`e4` (`~1,316` steps)** peaked before later epochs (`e5+`, `e8`, `e12`) grew rigid.
+- Larger casual corpus (`2,620` lines, `654` steps/epoch): **`e4` (`2,616` steps)** felt slightly under-tuned, while **`e6` (`3,924` steps)** delivered noticeably tighter pacing and stronger emotional tension.
+- Always save checkpoints every `1–2` epochs (`e4`, `e6`, etc.) and pick via **in-character blind listening**.
 
-- **Cross-register blind-test pitfall**: Evaluating a casual-speaking character using polite `です/ます` test lines causes stiff prosody and persona mismatch even when the acoustic model itself trained cleanly.
-- **Recommended pre-testing workflow** (keep character-specific cards local, never commit raw transcripts):
-  1. Compute aggregate statistics directly from the cleaned training `.list`: first-/second-person pronoun tendencies, polite vs. casual ending ratios, and top sentence-final particles/fillers.
-  2. Summarize those rules into a **local character style card** (no raw copyrighted lines in public repos).
-  3. Inject the style card into an LLM translation/rewriting frontend—and use it to author **in-character test lines** across target emotions (`calm`, `warm`, `angry`, etc.) before running blind evaluation or production rollout.
+---
+
+## Decoupling Timbre from Persona: Local Style Cards
+
+Fine-tuning captures **timbre and vocal habits**, whereas perceived *persona* depends heavily on the **linguistic register** of the input text (e.g., polite `です/ます` vs. casual `タメ口`). Testing a casual speaker with polite lines causes stiff prosody and persona mismatch even when the model trained cleanly.
+
+Use the bundled scripts (keep generated cards local; never commit raw transcripts):
+1. `python scripts/mine_ref_audio.py --list <train.list> --out <refs.json>` — screens clean `4–8s` reference candidates using duration, RMS, peak headroom, edge silence, and `pyin` voiced F0 stats.
+2. `python scripts/analyze_style_card.py --list <train.list> --name "<Name>" --out <style_card.md>` — computes polite/casual ratios, pronoun tendencies, top sentence-final endings, and fillers into a Markdown style card for `/translate`.
+
+---
+
+## Toolkit Index
+
+| Path | Description |
+| :--- | :--- |
+| [tts_api_server.py](./tts_api_server.py) | Multi-character FastAPI server & built-in single-page Web UI (`characters/*.yaml`) |
+| [start_tts.bat](./start_tts.bat) / [start_tts.ps1](./start_tts.ps1) | One-click Windows launchers with `CUDAGraph=0` and auto browser open |
+| [characters/example.yaml](./characters/example.yaml) | Sanitized character configuration template (`characters/*.yaml` gitignored) |
+| [scripts/check_env.py](./scripts/check_env.py) | Python, GPU (`sm_120` / `CUDAGraph=0`), env vars, packages & pretrained model checker |
+| [scripts/mine_ref_audio.py](./scripts/mine_ref_audio.py) | Acoustic reference audio screener (4–8s, RMS, peak, edge silence, `pyin` F0) |
+| [scripts/analyze_style_card.py](./scripts/analyze_style_card.py) | Local Japanese style card draft generator from any `.list` file |
+| [scripts/infer_v4lora_v5voc.py](./scripts/infer_v4lora_v5voc.py) | Standalone CLI/library inference engine (`max_silence_sec <= 1.5s` 4-tier guard + hot-swap) |
+| [scripts/launch_s1_single_gpu.py](./scripts/launch_s1_single_gpu.py) | Windows single-GPU GPT (`s1_train.py`) launcher bypassing `DDPStrategy(gloo)` crash |
+| [AGENT_TROUBLESHOOTING.md](./AGENT_TROUBLESHOOTING.md) | Structured **Symptom -> Root Cause -> Deterministic Fix** playbook ([中文](./AGENT_TROUBLESHOOTING_zh.md)) |
+| [configs/infer_template.yaml](./configs/infer_template.yaml) | Sanitized `TTS_Config` YAML template (`v4` base slot) |
+
+---
+
+## License
+
+- **Code & Documentation**: [MIT License](./LICENSE).
+- **Hugging Face Demo Weights** (`WhiteSpirit/sakuya-gptsovits-v4`): **`CC-BY-NC-SA 4.0`** (non-commercial research and personal study only).

@@ -52,7 +52,7 @@ def analyze_silence(
     text: str,
     win_ms: float = 50.0,
     silence_thresh_db: float = -45.0,
-    max_consec_silence_s: float = 2.5,
+    max_consec_silence_s: float = 1.5,
     max_silence_ratio: float = 0.45,
 ) -> Dict[str, object]:
     if audio.ndim > 1:
@@ -69,6 +69,7 @@ def analyze_silence(
             "rms_db": -120.0,
             "peak": 0.0,
             "max_consec_silence_s": 0.0,
+            "max_silence_sec": 0.0,
             "silence_ratio": 1.0,
             "max_allowed_dur_s": 0.0,
         }
@@ -113,6 +114,7 @@ def analyze_silence(
         "rms_db": round(overall_rms_db, 2),
         "peak": round(peak, 4),
         "max_consec_silence_s": round(max_consec_s, 3),
+        "max_silence_sec": round(max_consec_s, 3),
         "silence_ratio": round(silence_ratio, 4),
         "max_allowed_dur_s": round(max_allowed_dur, 2),
     }
@@ -203,17 +205,26 @@ class V4LoRAV5VocoderTTS:
         cfg.device = device
         cfg.is_half = is_half
 
+        self.gpt_weights_path = gpt_weights_path
+        self.v4_base_path = v4_base_path
+        self.v4_lora_path = v4_lora_path
+        self.v5_vocoder_path = str(Path(v5_vocoder_path).resolve()) if v5_vocoder_path is not None else None
+        self.device = device
+        self.is_half = is_half
+        self.vocoder_load_status = "v4_default"
+
         self.tts = TTS(cfg)
         # Merge LoRA onto base s2Gv4.pth
         self.tts.init_vits_weights(v4_lora_path)
 
-        if v5_vocoder_path is not None:
-            v5_sd = torch.load(str(Path(v5_vocoder_path).resolve()), map_location="cpu", weights_only=False)
-            self.tts.vocoder.load_state_dict(v5_sd, strict=True)
+        if self.v5_vocoder_path is not None:
+            v5_sd = torch.load(self.v5_vocoder_path, map_location="cpu", weights_only=False)
+            load_res = self.tts.vocoder.load_state_dict(v5_sd, strict=True)
             self.tts.vocoder = self.tts.vocoder.eval()
             if is_half and str(device) != "cpu":
                 self.tts.vocoder = self.tts.vocoder.half()
             self.tts.vocoder = self.tts.vocoder.to(device)
+            self.vocoder_load_status = str(load_res)
 
         self._orig_hz = self.tts.configs.hz
         self._orig_max_sec = self.tts.configs.max_sec
@@ -232,6 +243,54 @@ class V4LoRAV5VocoderTTS:
             )
 
         self.tts.using_vocoder_synthesis = _guarded_vocoder_synth
+
+    def switch_character(self, gpt_weights_path: str | Path, v4_lora_path: str | Path) -> None:
+        """Hot-swap GPT + v4 LoRA weights while keeping only one character resident in VRAM."""
+        import gc
+
+        gpt_abs = str(Path(gpt_weights_path).resolve())
+        lora_abs = str(Path(v4_lora_path).resolve())
+        if gpt_abs == self.gpt_weights_path and lora_abs == self.v4_lora_path:
+            return
+
+        self.tts.configs.default_configs["v4"]["vits_weights_path"] = self.v4_base_path
+
+        if hasattr(self.tts, "prompt_cache") and isinstance(self.tts.prompt_cache, dict):
+            self.tts.prompt_cache.clear()
+            self.tts.prompt_cache.update({
+                "ref_audio_path": None,
+                "prompt_semantic": None,
+                "refer_spec": [],
+                "prompt_text": None,
+                "prompt_lang": None,
+                "phones": None,
+                "bert_features": None,
+                "norm_text": None,
+                "aux_ref_audio_paths": [],
+            })
+
+        if gpt_abs != self.gpt_weights_path:
+            self.tts.init_t2s_weights(gpt_abs)
+            self.gpt_weights_path = gpt_abs
+
+        if lora_abs != self.v4_lora_path:
+            self.tts.init_vits_weights(lora_abs)
+            self.v4_lora_path = lora_abs
+
+        if self.v5_vocoder_path is not None:
+            v5_sd = torch.load(self.v5_vocoder_path, map_location="cpu", weights_only=False)
+            load_res = self.tts.vocoder.load_state_dict(v5_sd, strict=True)
+            self.tts.vocoder = self.tts.vocoder.eval()
+            if self.is_half and str(self.device) != "cpu":
+                self.tts.vocoder = self.tts.vocoder.half()
+            self.tts.vocoder = self.tts.vocoder.to(self.device)
+            self.vocoder_load_status = str(load_res)
+
+        self._orig_hz = self.tts.configs.hz
+        self._orig_max_sec = self.tts.configs.max_sec
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     def synthesize(
         self,
@@ -377,6 +436,8 @@ class V4LoRAV5VocoderTTS:
             "final_dur_s": final_diag["dur_s"],
             "output_gain_db": gain_db,
             "max_consec_silence_s": final_diag["max_consec_silence_s"],
+            "max_silence_sec": final_diag["max_silence_sec"],
+            "silence_ratio": final_diag["silence_ratio"],
             "rms_db": final_diag["rms_db"],
             "peak": final_diag["peak"],
             "attempts": history,

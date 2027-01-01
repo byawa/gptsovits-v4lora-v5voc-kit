@@ -72,8 +72,7 @@
      - Tier 2：`cut0`、`rp=1.50`、`seed + 1`
      - Tier 3：`cut0`、`rp=1.50`、`seed + 2`
      - Tier 4（硬兜底）：`cut5`、`rp=1.35`、`seed` *（恢复原 `hz/max_sec`）*
-  4. **纯 NumPy 检测**：若 `50ms` 窗 RMS `< -45 dBFS` 的连续静音 `> 2.5s`、总静音占比 `> 45%` 或时长超 `max_allowed_dur` 则判失败重试。**不要**全局锁定 `rp=1.50`（部分吐槽短句在 `rp=1.50` 下反而会触发静音循环）。
-  5. **收紧句中单段长停顿阈值（推荐）**：仅监控 T2S token 上限与整体静音占比，仍可能放过**句中单段异常长停顿（`> 2.0s`）**的样本（例如某条激烈台词整体静音占比 `< 45%`，但句中仍夹杂 `2.1s` 空顿）。建议将单段最长连续静音判定收紧至 **`max_silence_sec > 1.5s`** 并触发自动重试。
+  4. **纯 NumPy 检测**：若 `50ms` 窗 RMS `< -45 dBFS` 的连续静音 `> 1.5s`（`max_silence_sec > 1.5s`，已由 `2.5s` 收紧以拦截句中单段异常长停顿）、总静音占比 `> 45%` 或时长超 `max_allowed_dur` 则判失败重试。**不要**全局锁定 `rp=1.50`（部分吐槽短句在 `rp=1.50` 下反而会触发静音循环）。`tts_api_server.py` 与 `scripts/infer_v4lora_v5voc.py` 均已内置该规则并输出 `X-Max-Silence-Sec` / `max_silence_sec`。
 
 ### 3.2 音频增益与参考音频禁忌
 - **严禁对输入参考音频做降音量/响度归一化**：大幅拉低高能参考音频（如降至 `-16 dBFS`）会破坏声学条件并放大失声与底噪。
@@ -84,6 +83,7 @@
 
 ## 4. 训练经验（8 GB 显存预算）
 
+- **一键体检**：训练或启动 `tts_api_server.py`（读取 `characters/*.yaml`）前，先运行 `python scripts/check_env.py --gsv-root ./GPT-SoVITS` 核查 Python、Blackwell `sm_120` + `CUDAGraph=0`、核心依赖与底模完整性。
 - **GPT (`s1v3`)**：通过 `scripts/launch_s1_single_gpu.py` 单卡运行，`batch_size=4, if_dpo=False`。建议每 `1–2` 轮保存权重（如 `epochs=6, save_every_epoch=2`），按**有效更新步数 + 符合人设的盲测听感**选型而非固定 epoch；`2,620` 条语料跑 6 轮耗时约 `8.0 min`，峰值显存约 `5.7 GiB`。
 - **`v4` SoVITS LoRA**：`batch_size=2, lora_rank=32, epochs=4, save_every_epoch=2, grad_ckpt=True, fp16_run=True`，峰值显存约 `5.2–5.5 GiB`（8 GB 显存安全；`~1.85h / 1,321` 条约 `18 min`，`~3.56h / 2,620` 条约 `46.9 min`）。
-- **数据集长尾与语体规律**：剧本文本情绪标签常错漏高能/高音片段；建议直接对全量原声做 `RMS` 与 `F0` 声学普查筛选参考音频，并剔除截断或削波样本。同时务必基于本地文风卡使用**符合角色语体**（敬体/常体）的台词进行盲测。
+- **数据集长尾与语体规律**：剧本文本情绪标签常错漏高能/高音片段；可使用 `scripts/mine_ref_audio.py` 基于 `RMS`、峰值、首尾静音与 `pyin` 基频统计初筛 `4–8s` 参考音频，并使用 `scripts/analyze_style_card.py` 生成本地文风卡草稿，确保盲测台词符合角色语体（敬体/常体）。

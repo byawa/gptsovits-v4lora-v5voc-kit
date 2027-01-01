@@ -29,6 +29,10 @@ nltk_data/
 datasets/
 outputs/
 
+# Private character configs (keep sanitized example template)
+characters/*.yaml
+!characters/example.yaml
+
 # OS & IDE
 .DS_Store
 Thumbs.db

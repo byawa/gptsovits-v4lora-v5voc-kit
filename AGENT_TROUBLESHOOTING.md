@@ -72,8 +72,7 @@
      - Tier 2: `cut0`, `rp=1.50`, `seed + 1`
      - Tier 3: `cut0`, `rp=1.50`, `seed + 2`
      - Tier 4 (hard fallback): `cut5`, `rp=1.35`, `seed` *(restore original `hz/max_sec`)*
-  4. **Pure NumPy Guard**: Reject outputs with consecutive silence (`50ms` RMS `< -45 dBFS`) `> 2.5s`, overall silence ratio `> 45%`, or `dur > max_allowed_dur`. Do **not** globally lock `rp=1.50`, as `rp=1.50` can itself trigger silence loops on other sentences (e.g., fast banter).
-  5. **Tighter Mid-Sentence Pause Threshold (Recommended)**: Monitoring only the T2S token ceiling and overall silence ratio can still let single **abnormal mid-sentence pauses (`> 2.0s`)** slip through (for example, a sharp/angry line passing with a `2.1s` pause while total silence ratio stays `< 45%`). Consider tightening the single-run consecutive-silence trigger to **`max_silence_sec > 1.5s`** to force a cleaner retry.
+  4. **Pure NumPy Guard**: Reject outputs with consecutive silence (`50ms` RMS `< -45 dBFS`) `> 1.5s` (`max_silence_sec > 1.5s`, tightened from `2.5s` to catch abnormal mid-sentence pauses), overall silence ratio `> 45%`, or `dur > max_allowed_dur`. Do **not** globally lock `rp=1.50`, as `rp=1.50` can itself trigger silence loops on other sentences (e.g., fast banter). Both `tts_api_server.py` and `scripts/infer_v4lora_v5voc.py` enforce this rule and expose `X-Max-Silence-Sec` / `max_silence_sec`.
 
 ### 3.2 Audio Gain & Reference Selection Taboos
 - **Never attenuate / loudness-normalize input reference WAVs**: Stepping down a high-energy reference (e.g., to `-16 dBFS`) breaks acoustic conditioning and amplifies hoarseness/noise.
@@ -84,6 +83,7 @@
 
 ## 4. Training Notes (8 GB VRAM Budget)
 
+- **Quick preflight**: Run `python scripts/check_env.py --gsv-root ./GPT-SoVITS` before training or starting `tts_api_server.py` (`characters/*.yaml`) to verify Python, Blackwell `sm_120` + `CUDAGraph=0`, required packages, and base models.
 - **GPT (`s1v3`)**: `batch_size=4, if_dpo=False` via `scripts/launch_s1_single_gpu.py`. Save checkpoints every `1–2` epochs (e.g., `epochs=6, save_every_epoch=2`, or longer sweeps only when testing) and select the sweet spot by **update steps + in-character blind listening** rather than a fixed epoch count. Peak VRAM ~`5.7 GiB` (`~8.0 min` for 6 epochs on 2,620 utterances).
 - **`v4` SoVITS LoRA**: `batch_size=2, lora_rank=32, epochs=4, save_every_epoch=2, grad_ckpt=True, fp16_run=True` -> peaks around `~5.2–5.5 GiB` VRAM (safe under 8 GB; `~18 min` for `~1.85h` / 1,321 utterances, `~46.9 min` for `~3.56h` / 2,620 utterances).
-- **Dataset Long-Tail & Style Reality**: Script emotion tags often misclassify vocal intensity; always inspect acoustic `RMS` and `F0` distributions across the whole corpus rather than trusting text labels blindly, and verify candidate references do not clip or truncate mid-word. Always test with **in-character register lines** (polite vs. casual) derived from a local corpus-based style card.
+- **Dataset Long-Tail & Style Reality**: Script emotion tags often misclassify vocal intensity; use `scripts/mine_ref_audio.py` to screen clean `4–8s` candidates by `RMS`, peak headroom, edge silence, and `pyin` F0 stats, and use `scripts/analyze_style_card.py` to draft a local character style card so blind testing matches the speaker's register (polite vs. casual).

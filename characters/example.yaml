@@ -1,0 +1,37 @@
+# Copy this template to `characters/<your_character_id>.yaml` and fill in your local paths.
+# Local `characters/*.yaml` files are gitignored by default to prevent leaking private paths or transcripts.
+
+id: example_char                     # Unique identifier (letters, digits, underscore, hyphen)
+display_name: "Example Character"    # Human-readable name shown in the Web UI dropdown
+description: "v4 LoRA + v5 Vocoder"  # Short subtitle shown when this character is selected
+language: ja                         # Target TTS language (default: ja)
+default_emotion: calm                # Must match a key under `emotions`
+default_text: ""                     # Optional default sample text shown in the Web UI
+zh_placeholder: "Enter Chinese text to translate (optional)"
+
+# All relative paths are resolved from the repository / workspace root.
+weights:
+  gpt: "GPT-SoVITS/logs/<character>/weights_gpt/<character>-e4.ckpt"
+  v4_lora: "GPT-SoVITS/logs/<character>/weights_s2/<character>_v4_e4_l32.pth"
+
+# Optional path to a local character style card (Markdown) injected into LLM /translate prompts.
+style_card: "datasets/<character>/style_card.md"
+style_fallback: "Preserve the character's speaking register and output only the final Japanese line."
+
+# Emotion reference WAVs (4-8s, clean, mono, NEVER attenuate/normalize input ref WAVs!)
+emotions:
+  calm:
+    label: "calm (Neutral)"
+    ref_wav: "datasets/<character>/ref_wav/calm.wav"
+    prompt_text: "<TRANSCRIPT_MATCHING_CALM_WAV>"
+    hint: "Neutral, steady delivery matching the character's baseline register."
+  warm:
+    label: "warm (Gentle)"
+    ref_wav: "datasets/<character>/ref_wav/warm.wav"
+    prompt_text: "<TRANSCRIPT_MATCHING_WARM_WAV>"
+    hint: "Gentle, reassuring tone."
+  angry:
+    label: "angry (Intense)"
+    ref_wav: "datasets/<character>/ref_wav/angry.wav"
+    prompt_text: "<TRANSCRIPT_MATCHING_ANGRY_WAV>"
+    hint: "Tight pacing and strong emotional emphasis."
