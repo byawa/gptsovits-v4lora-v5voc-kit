@@ -73,16 +73,17 @@
      - Tier 3: `cut0`, `rp=1.50`, `seed + 2`
      - Tier 4 (hard fallback): `cut5`, `rp=1.35`, `seed` *(restore original `hz/max_sec`)*
   4. **Pure NumPy Guard**: Reject outputs with consecutive silence (`50ms` RMS `< -45 dBFS`) `> 2.5s`, overall silence ratio `> 45%`, or `dur > max_allowed_dur`. Do **not** globally lock `rp=1.50`, as `rp=1.50` can itself trigger silence loops on other sentences (e.g., fast banter).
+  5. **Tighter Mid-Sentence Pause Threshold (Recommended)**: Monitoring only the T2S token ceiling and overall silence ratio can still let single **abnormal mid-sentence pauses (`> 2.0s`)** slip through (for example, a sharp/angry line passing with a `2.1s` pause while total silence ratio stays `< 45%`). Consider tightening the single-run consecutive-silence trigger to **`max_silence_sec > 1.5s`** to force a cleaner retry.
 
 ### 3.2 Audio Gain & Reference Selection Taboos
 - **Never attenuate / loudness-normalize input reference WAVs**: Stepping down a high-energy reference (e.g., to `-16 dBFS`) breaks acoustic conditioning and amplifies hoarseness/noise.
 - **Never apply positive output gain boost**: Boosting quiet clips (e.g., `+4 dB`) lifts subtle vocoder/model noise floors into audibility. Only apply **downward linear peak limiting (`-1.0 dBFS` ≈ `0.8913`)** to prevent clipping on intense/angry lines, plus **trailing pure silence trimming beyond `0.3s`** (never cut mid-sentence pauses).
-- **Avoid high-epoch GPT checkpoints**: Later GPT epochs (`e8`, `e12`) memorize dataset-average prosody and resist emotional conditioning; **`e4`** retains strong emotion adherence while avoiding `e2–e3` breath/pause instability.
+- **Avoid high-epoch GPT checkpoints & tune by effective steps**: Do **not** hard-code `epoch=4` blindly across different datasets. At `batch_size=4`, a smaller polite-register corpus (~1.86 h / 1,321 utterances, `1,314` GPT-kept, `~329` steps/epoch) peaked at **`e4` (`~1,316` steps)**, whereas `e8`/`e12` memorized dataset-average prosody and resisted emotional conditioning; on a larger casual-register corpus (~3.56 h / 2,620 utterances, `654` steps/epoch), **`e4` (`2,616` steps)** felt slightly under-tuned and **`e6` (`3,924` steps)** produced stronger pacing and emotional tension. Save every `1–2` epochs (e.g., `e4` and `e6`) and select via **in-character** blind listening.
 
 ---
 
 ## 4. Training Notes (8 GB VRAM Budget)
 
-- **GPT (`s1v3`)**: `batch_size=4, epochs=12, save_every_epoch=4, if_dpo=False` via `scripts/launch_s1_single_gpu.py`.
-- **`v4` SoVITS LoRA**: `batch_size=2, lora_rank=32, epochs=4, save_every_epoch=2, grad_ckpt=True, fp16_run=True` -> peaks around `~5.2 GiB` VRAM (safe under 8 GB, ~18 min for ~1.85h dataset).
-- **Dataset Long-Tail Reality**: Script emotion tags often misclassify vocal intensity; always inspect acoustic `RMS` and `F0` distributions across the whole corpus rather than trusting text labels blindly, and verify candidate references do not clip or truncate mid-word.
+- **GPT (`s1v3`)**: `batch_size=4, if_dpo=False` via `scripts/launch_s1_single_gpu.py`. Save checkpoints every `1–2` epochs (e.g., `epochs=6, save_every_epoch=2`, or longer sweeps only when testing) and select the sweet spot by **update steps + in-character blind listening** rather than a fixed epoch count. Peak VRAM ~`5.7 GiB` (`~8.0 min` for 6 epochs on 2,620 utterances).
+- **`v4` SoVITS LoRA**: `batch_size=2, lora_rank=32, epochs=4, save_every_epoch=2, grad_ckpt=True, fp16_run=True` -> peaks around `~5.2–5.5 GiB` VRAM (safe under 8 GB; `~18 min` for `~1.85h` / 1,321 utterances, `~46.9 min` for `~3.56h` / 2,620 utterances).
+- **Dataset Long-Tail & Style Reality**: Script emotion tags often misclassify vocal intensity; always inspect acoustic `RMS` and `F0` distributions across the whole corpus rather than trusting text labels blindly, and verify candidate references do not clip or truncate mid-word. Always test with **in-character register lines** (polite vs. casual) derived from a local corpus-based style card.

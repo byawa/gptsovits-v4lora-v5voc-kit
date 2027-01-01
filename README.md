@@ -68,3 +68,39 @@ python scripts/infer_v4lora_v5voc.py `
 - **[configs/infer_template.yaml](./configs/infer_template.yaml)** — Sanitized `TTS_Config` YAML template (`v4` base slot).
 - **[scripts/infer_v4lora_v5voc.py](./scripts/infer_v4lora_v5voc.py)** — Standalone production inference wrapper with T2S early-abort, 4-tier silence-loop fallback, downward `-1.0 dBFS` peak ceiling, and `0.3s` trailing silence trim.
 - **[scripts/launch_s1_single_gpu.py](./scripts/launch_s1_single_gpu.py)** — Windows single-GPU GPT (`s1_train.py`) launcher bypassing `DDPStrategy(gloo)` crash.
+
+---
+
+## Cross-Character Reproducibility Benchmark
+
+The same **`GPT (s1v3) + SoVITS v4 LoRA (rank 32, e4) + runtime v5 Vocoder`** recipe and Windows/Blackwell workarounds were reproduced with zero recipe changes on a second Japanese character dataset (**~3.56 hours / 2,620 utterances**, single-GPU RTX 5060 Laptop 8 GB):
+
+| Stage | Config | Elapsed Time | Peak VRAM (`nvidia-smi` / PyTorch) | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **1A Feature Extraction** | `version=v4`, `s2Gv4.pth` | `~4.4 min` (`263.6s`) | — | `2,620 / 2,620` (0% loss) |
+| **1Bb GPT (`s1v3`)** | `bs=4`, `6 epochs`, `save_every=2`, single-GPU launcher | `~8.0 min` (`482.3s`) | `5,780 MiB` (`< 5.7 GiB`) | `654` steps/epoch; `e4=2,616`, `e6=3,924` steps |
+| **1Ba SoVITS `v4 LoRA`** | `bs=2`, `rank=32`, `4 epochs`, `grad_ckpt=True`, `fp16` | `~46.9 min` (`2,815.3s`) | `5,611 MiB` (`< 5.5 GiB`) | Zero OOM; `e2/e4` saved cleanly |
+| **Total Training Pipeline** | End-to-end (`1A + GPT + LoRA`) | **`~59.3 min`** (`~60 min`) | **`< 5.8 GiB`** | Zero source edits required |
+| **Inference (`v4 LoRA + v5 Voc`)** | `CUDAGraph=0`, `48 kHz`, `cut0` + 4-tier guard | `~5.1–8.2s` (Tier 1) | **`< 3.3 GiB`** (`alloc 3.14 / reserved 3.22 GiB`) | `strict=True` vocoder swap verified |
+
+---
+
+## GPT Epoch Selection: Tune by Total Update Steps, Not a Fixed Epoch
+
+Do **not** hard-code `epoch=4` across characters. Under `batch_size=4`, GPT (`s1v3`) convergence and emotional responsiveness depend strongly on **effective update steps**, dataset size, and speaking-style variance:
+
+- **Polite register (`です/ます`), ~1.86 h / 1,321 utterances** (`1,314` kept after GPT length filtering, `~329` steps/epoch): **`e4` (`~1,316` steps)** hit the sweet spot—earlier epochs (`e2–e3`) showed weaker pause naturalness, while later epochs (`e5–e6`, `e8`, `e12`) sped up and grew rigid.
+- **Casual register (`タメ口`), ~3.56 h / 2,620 utterances** (`654` steps/epoch): **`e4` (`2,616` steps)** felt slightly under-tuned, whereas **`e6` (`3,924` steps)** delivered noticeably tighter pacing and stronger emotional tension during blind tests.
+- **Practical takeaway**: Always save checkpoints every `1–2` epochs (e.g., `e4` and `e6`, tracking `~1,300–4,000` updates at `bs=4` depending on corpus scale and prosody diversity) and pick the checkpoint via **in-character blind listening** rather than blindly locking `epoch=4`.
+
+---
+
+## Decoupling Timbre from Persona: Why You Need a Character Style Card
+
+Acoustic and T2S fine-tuning capture **timbre, pitch range, and baseline vocal habits**, while a character's perceived *persona* depends heavily on the **linguistic register** of the input text (for example, polite `です/ます` vs. casual `タメ口`).
+
+- **Cross-register blind-test pitfall**: Evaluating a casual-speaking character using polite `です/ます` test lines causes stiff prosody and persona mismatch even when the acoustic model itself trained cleanly.
+- **Recommended pre-testing workflow** (keep character-specific cards local, never commit raw transcripts):
+  1. Compute aggregate statistics directly from the cleaned training `.list`: first-/second-person pronoun tendencies, polite vs. casual ending ratios, and top sentence-final particles/fillers.
+  2. Summarize those rules into a **local character style card** (no raw copyrighted lines in public repos).
+  3. Inject the style card into an LLM translation/rewriting frontend—and use it to author **in-character test lines** across target emotions (`calm`, `warm`, `angry`, etc.) before running blind evaluation or production rollout.
