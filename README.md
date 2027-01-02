@@ -38,12 +38,22 @@ flowchart LR
 
 ## Quickstart (Windows, Python 3.10 + CUDA 12.8)
 
+> **AI Agent Quick Deploy**: Handing this repo to a coding agent? Point it directly at **[AGENTS.md](./AGENTS.md)** first for the low-cost 3-step deterministic pipeline (`check_env.py` → `download_models.py` → `start_tts.bat`).
+
 ### 1. Prepare upstream `GPT-SoVITS` & official base models
-Clone [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) into `./GPT-SoVITS/` (do not modify upstream source), and place these official models in `GPT-SoVITS/GPT_SoVITS/pretrained_models/`:
-- `chinese-hubert-base/`, `chinese-roberta-wwm-ext-large/`, `fast_langdetect/` (`lid.176.bin`, `lid.176.ftz`)
-- `gsv-v4-pretrained/s2Gv4.pth` & `gsv-v4-pretrained/vocoder.pth`
-- `gsv-v5-pretrained/vocoder.pth` *(only `vocoder.pth` is needed from `v5`)*
-- `s1v3.ckpt` *(needed for GPT training)*
+Clone [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) into `./GPT-SoVITS/` (do not modify upstream source), then run the one-click downloader (supports `HF_ENDPOINT=https://hf-mirror.com` and `--dry-run`):
+```powershell
+python scripts/download_models.py --gsv-root ./GPT-SoVITS --dry-run
+python scripts/download_models.py --gsv-root ./GPT-SoVITS --infer-only
+# Optional: also fetch public demo weights (WhiteSpirit/sinsemilla-gptsovits-v4)
+python scripts/download_models.py --gsv-root ./GPT-SoVITS --with-demo sakuya,ginko
+```
+Recommended per-character layout:
+```text
+./models/characters/<id>/     # GPT (.ckpt), v4 LoRA (.pth), refs/
+./characters/<id>.yaml        # Copy from characters/example.yaml (gitignored)
+./outputs/<id>_tts/           # Auto-saved outputs when save_file=true
+```
 
 ### 2. Run the environment & model health check
 ```powershell
@@ -58,12 +68,25 @@ python scripts/check_env.py --gsv-root ./GPT-SoVITS
 Copy [characters/example.yaml](./characters/example.yaml) to `characters/<character_id>.yaml` and fill in your local GPT/LoRA weights, emotion reference WAVs (`4–8s`, never attenuated/normalized), and optional local style card path.
 *(All `characters/*.yaml` files except `example.yaml` are gitignored automatically.)*
 
-### 4. Launch the multi-character Web UI & API
+### 4. Launch the multi-character Web UI & OpenAI-compatible API
 Double-click **`start_tts.bat`** (or run `python tts_api_server.py`). Once `/health` returns `200 OK`, your browser opens automatically at `http://127.0.0.1:9880`:
-- `GET /characters` — auto-discovered characters from `characters/*.yaml`
-- `GET /emotions?character=<id>` — emotion presets for that character
-- `POST /tts` — synthesizes `48 kHz` WAV with single-character VRAM hot-swap, T2S early-abort, `max_silence_sec <= 1.5s` 4-tier guard, downward `-1.0 dBFS` peak ceiling, and `0.3s` tail trim (`outputs/<id>_tts/`)
-- `POST /translate` — optional OpenAI-compatible LLM translation/rewriting injected with the character's local style card
+
+- **Web Workbench (`GET /`)**: Zero external CDN, light/dark adaptive UI with **Output Format (`wav`/`mp3`/`ogg`)**, **Speed slider (`0.5x–2.0x`)**, **Streaming toggle (`stream=true` with live Web Audio API playback for WAV + TTFA telemetry)**, **independent Translate & Style-Card Polish checkboxes**, **one-click Sample Line & Copy Prompt** (zero API key needed), **Style Card modal viewer**, and **Temporary Reference Audio Override** (no YAML edit, auto-cleaned).
+- **Native Endpoints**: `GET /characters`, `GET /emotions?character=<id>`, `GET /style-card?character=<id>`, `POST /translate`, `POST /translate/prompt`, `POST /tts` (supports `wav`/`mp3`/`ogg`, `speed`, `stream`, `override_ref_audio_b64`).
+- **OpenAI-Compatible Endpoints (SillyTavern / Open WebUI)**:
+  - `GET /v1/models` — standard OpenAI model list (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` + loaded local character IDs).
+  - `POST /v1/audio/speech` — accepts `input`, `voice` (`character` or `character:emotion`; OpenAI built-in names like `alloy`/`nova` safely fall back to default with `X-Voice-Fallback`), `response_format` (`wav`/`mp3`/`ogg`), `speed`, and `stream`.
+  ```json
+  {
+    "model": "tts-1",
+    "voice": "character:calm",
+    "input": "……今日は少し冷えますね。",
+    "response_format": "mp3",
+    "speed": 1.0,
+    "stream": false
+  }
+  ```
+- **Quality & Streaming Guards**: Half-width punctuation normalization, Japanese quote-safe splitting with short-fragment merging, **punctuation-driven dynamic inter-sentence pauses** (`0.20–0.72s` with `±0.04s` jitter), DC-offset removal + `12 ms` cosine fade, Tier 4 `cut5` early-stop cap + `compress_internal_silence` (`<= 1.2s`), downward `-1.0 dBFS` peak ceiling, and `0.3s` tail trim.
 
 ---
 
@@ -94,7 +117,7 @@ Do **not** hard-code `epoch=4` across characters. Under `batch_size=4`, GPT (`s1
 Fine-tuning captures **timbre and vocal habits**, whereas perceived *persona* depends heavily on the **linguistic register** of the input text (e.g., polite `です/ます` vs. casual `タメ口`). Testing a casual speaker with polite lines causes stiff prosody and persona mismatch even when the model trained cleanly.
 
 Use the bundled scripts (keep generated cards local; never commit raw transcripts):
-1. `python scripts/mine_ref_audio.py --list <train.list> --out <refs.json>` — screens clean `4–8s` reference candidates using duration, RMS, peak headroom, edge silence, and `pyin` voiced F0 stats.
+1. `python scripts/mine_ref_audio.py --list <train.list> --out-dir <out_dir> --top-k 5` — semi-automatic emotion-bucketed reference miner (`calm`/`warm`/`angry`/`cold`/`sad`; supports optional `--emotion-map` CSV/TSV/JSON Priority 1 + text/acoustic heuristic fallback, exports audition folders + TSV/JSON + ready-to-paste `emotions_snippet.yaml`).
 2. `python scripts/analyze_style_card.py --list <train.list> --name "<Name>" --out <style_card.md>` — computes polite/casual ratios, pronoun tendencies, top sentence-final endings, and fillers into a Markdown style card for `/translate`.
 
 ---
@@ -106,8 +129,10 @@ Use the bundled scripts (keep generated cards local; never commit raw transcript
 | [tts_api_server.py](./tts_api_server.py) | Multi-character FastAPI server & built-in single-page Web UI (`characters/*.yaml`) |
 | [start_tts.bat](./start_tts.bat) / [start_tts.ps1](./start_tts.ps1) | One-click Windows launchers with `CUDAGraph=0` and auto browser open |
 | [characters/example.yaml](./characters/example.yaml) | Sanitized character configuration template (`characters/*.yaml` gitignored) |
+| [AGENTS.md](./AGENTS.md) | Low-cost deterministic 3-step deployment guide for AI coding agents |
+| [scripts/download_models.py](./scripts/download_models.py) | One-click downloader for official base weights & optional demo weights (`HF_ENDPOINT`, `--dry-run`) |
 | [scripts/check_env.py](./scripts/check_env.py) | Python, GPU (`sm_120` / `CUDAGraph=0`), env vars, packages & pretrained model checker |
-| [scripts/mine_ref_audio.py](./scripts/mine_ref_audio.py) | Acoustic reference audio screener (4–8s, RMS, peak, edge silence, `pyin` F0) |
+| [scripts/mine_ref_audio.py](./scripts/mine_ref_audio.py) | Emotion-bucketed reference miner (`--emotion-map`, audition folders, `emotions_snippet.yaml`) |
 | [scripts/analyze_style_card.py](./scripts/analyze_style_card.py) | Local Japanese style card draft generator from any `.list` file |
 | [scripts/infer_v4lora_v5voc.py](./scripts/infer_v4lora_v5voc.py) | Standalone CLI/library inference engine (`max_silence_sec <= 1.5s` 4-tier guard + hot-swap) |
 | [scripts/launch_s1_single_gpu.py](./scripts/launch_s1_single_gpu.py) | Windows single-GPU GPT (`s1_train.py`) launcher bypassing `DDPStrategy(gloo)` crash |

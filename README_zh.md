@@ -38,12 +38,22 @@ flowchart LR
 
 ## 快速上手（Windows，Python 3.10 + CUDA 12.8）
 
+> **交给 AI Agent 一键部署**：把本仓库交给编程 Agent 时，请让它优先阅读 **[AGENTS.md](./AGENTS.md)**，按「环境体检 → 拉取底模 → 启动冒烟」三步确定性流水线执行，大幅减少盲目试错额度消耗。
+
 ### 1. 准备上游 `GPT-SoVITS` 与官方底模
-将 [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) 克隆至 `./GPT-SoVITS/`（无需修改源码），并将官方底模放入 `GPT-SoVITS/GPT_SoVITS/pretrained_models/`：
-- `chinese-hubert-base/`、`chinese-roberta-wwm-ext-large/`、`fast_langdetect/`（`lid.176.bin`、`lid.176.ftz`）
-- `gsv-v4-pretrained/s2Gv4.pth` 与 `gsv-v4-pretrained/vocoder.pth`
-- `gsv-v5-pretrained/vocoder.pth` *（`v5` 仅需 `vocoder.pth`）*
-- `s1v3.ckpt` *（训练 GPT 时需要）*
+将 [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) 克隆至 `./GPT-SoVITS/`（无需修改源码），然后使用一键下载脚本拉取底模（支持 `HF_ENDPOINT=https://hf-mirror.com` 镜像源与 `--dry-run` 预检）：
+```powershell
+python scripts/download_models.py --gsv-root ./GPT-SoVITS --dry-run
+python scripts/download_models.py --gsv-root ./GPT-SoVITS --infer-only
+# 可选：同时拉取 Hugging Face 公开示例权重（WhiteSpirit/sinsemilla-gptsovits-v4）
+python scripts/download_models.py --gsv-root ./GPT-SoVITS --with-demo sakuya,ginko
+```
+推荐多角色目录规范：
+```text
+./models/characters/<角色ID>/  # 角色 GPT (.ckpt)、v4 LoRA (.pth)、refs/
+./characters/<角色ID>.yaml     # 从 characters/example.yaml 复制（已 gitignore）
+./outputs/<角色ID>_tts/        # save_file=true 时自动归档
+```
 
 ### 2. 运行一键环境与底模体检
 ```powershell
@@ -58,12 +68,25 @@ python scripts/check_env.py --gsv-root ./GPT-SoVITS
 复制 [characters/example.yaml](./characters/example.yaml) 为 `characters/<角色ID>.yaml`，填入本地 GPT/LoRA 权重路径、情绪参考 WAV（`4–8s`，**严禁降音量归一化**）以及可选的本地文风卡路径。
 *（除 `example.yaml` 外，`characters/*.yaml` 已默认加入 `.gitignore`，避免本机配置泄露。）*
 
-### 4. 双击启动多角色网页工作台与 API
+### 4. 双击启动多角色网页工作台与 OpenAI 兼容 API
 双击 **`start_tts.bat`**（或执行 `python tts_api_server.py`）。`/health` 返回 `200 OK` 后自动打开浏览器 `http://127.0.0.1:9880`：
-- `GET /characters` — 自动扫描 `characters/*.yaml` 返回可用角色
-- `GET /emotions?character=<id>` — 返回对应角色的情绪预设
-- `POST /tts` — 支持单角色显存热切换、T2S 早停、`max_silence_sec <= 1.5s` 四级兜底、仅向下 `-1.0 dBFS` 峰值限幅与 `0.3s` 尾静音裁剪（自动归档至 `outputs/<id>_tts/`）
-- `POST /translate` — 可选 OpenAI 兼容接口（支持 LM Studio / Ollama / 云端），自动注入对应角色本地文风卡
+
+- **内置网页工作台（`GET /`）**：零外部 CDN、自适应浅/深色，支持 **输出格式（`wav`/`mp3`/`ogg`）**、**语速滑块（`0.5x–2.0x`）**、**分句流式开关（`stream=true`，WAV 支持 Web Audio API 实时边生成边播放 + TTFA 遥测）**、**「翻译为日语」与「文风/配音精修」独立多选**、**无 API Key 一键示例与复制 Prompt**、**文风卡弹窗查看**以及**临时覆盖参考音频**（不改 YAML，用完即清）。
+- **原生接口**：`GET /characters`、`GET /emotions?character=<id>`、`GET /style-card?character=<id>`、`POST /translate`、`POST /translate/prompt`、`POST /tts`（支持 `wav`/`mp3`/`ogg`、`speed`、`stream`、`override_ref_audio_b64`）。
+- **OpenAI 兼容接口（对接 SillyTavern / Open WebUI 等）**：
+  - `GET /v1/models` — 返回标准 OpenAI 列表结构（`tts-1`、`tts-1-hd`、`gpt-4o-mini-tts` + 当前已就绪角色 ID）。
+  - `POST /v1/audio/speech` — 支持 `input`、`voice`（`character` 或 `character:emotion`；传入 `alloy`/`nova` 等内置音色名时自动回落默认角色/情绪并返回 `X-Voice-Fallback`）、`response_format`（`wav`/`mp3`/`ogg`）、`speed` 与 `stream`。
+  ```json
+  {
+    "model": "tts-1",
+    "voice": "character:calm",
+    "input": "……今日は少し冷えますね。",
+    "response_format": "mp3",
+    "speed": 1.0,
+    "stream": false
+  }
+  ```
+- **质检与流式保护**：半角标点归一化、日语引号保护切句与短碎片合并、**按语义/标点动态非均匀句间停顿**（`0.20–0.72s` + `±0.04s` 抖动）、直流偏移消除 + `12 ms` 余弦淡入淡出、Tier 4 `cut5` 早停上限 + `compress_internal_silence`（`<= 1.2s`）、仅向下 `-1.0 dBFS` 峰值限幅与 `0.3s` 尾静音裁剪。
 
 ---
 
@@ -94,7 +117,7 @@ python scripts/check_env.py --gsv-root ./GPT-SoVITS
 微调只能保证**音色与基础发声习惯**，角色的“性格与人设”高度依赖输入文本的**语体**（如敬体 `です/ます` 与常体 `タメ口`）。若用敬语台词盲测常体角色，即便模型训练合格，也会产生韵律发僵与人设割裂。
 
 使用内置工具脚本完成准备（文风卡仅本地留存，勿上传原始台词）：
-1. `python scripts/mine_ref_audio.py --list <train.list> --out <refs.json>` — 按时长（4–8s）、RMS、峰值、首尾静音与 `pyin` 基频统计初筛候选参考音频。
+1. `python scripts/mine_ref_audio.py --list <train.list> --out-dir <out_dir> --top-k 5` — 参考音频情绪分桶半自动海选（`calm`/`warm`/`angry`/`cold`/`sad`；支持 `--emotion-map` 外部标签优先 + 文本/声学打分兜底，导出分桶试听文件夹、汇总表及可直接粘贴进 `characters/*.yaml` 的 `emotions_snippet.yaml`）。
 2. `python scripts/analyze_style_card.py --list <train.list> --name "<角色名>" --out <style_card.md>` — 一键统计敬常体占比、人称与高频句尾语气词，生成本地文风卡草稿供 `/translate` 使用。
 
 ---
@@ -106,8 +129,10 @@ python scripts/check_env.py --gsv-root ./GPT-SoVITS
 | [tts_api_server.py](./tts_api_server.py) | 多角色 FastAPI 常驻服务与内置单页网页工作台（读取 `characters/*.yaml`） |
 | [start_tts.bat](./start_tts.bat) / [start_tts.ps1](./start_tts.ps1) | Windows 一键双击启动器（自动注入 `CUDAGraph=0` 并打开浏览器） |
 | [characters/example.yaml](./characters/example.yaml) | 脱敏角色配置模板（其余 `characters/*.yaml` 默认忽略） |
+| [AGENTS.md](./AGENTS.md) | 面向编程 Agent 的低消耗三步确定性部署指南 |
+| [scripts/download_models.py](./scripts/download_models.py) | 一键拉取官方底模与可选公开演示权重（支持 `HF_ENDPOINT` 与 `--dry-run`） |
 | [scripts/check_env.py](./scripts/check_env.py) | 一键检查 Python、GPU（`sm_120` / `CUDAGraph=0`）、环境变量、依赖与官方底模 |
-| [scripts/mine_ref_audio.py](./scripts/mine_ref_audio.py) | 参考音频声学初筛工具（4–8s、RMS、峰值、首尾静音、`pyin` 基频） |
+| [scripts/mine_ref_audio.py](./scripts/mine_ref_audio.py) | 情绪分桶参考音频半自动海选工具（`--emotion-map`、试听目录、`emotions_snippet.yaml`） |
 | [scripts/analyze_style_card.py](./scripts/analyze_style_card.py) | 本地日语角色文风卡统计生成器（从 `.list` 输出 Markdown 草稿） |
 | [scripts/infer_v4lora_v5voc.py](./scripts/infer_v4lora_v5voc.py) | 独立推理库与 CLI（`max_silence_sec <= 1.5s` 四级兜底 + 角色热切换） |
 | [scripts/launch_s1_single_gpu.py](./scripts/launch_s1_single_gpu.py) | Windows 单卡 GPT（`s1_train.py`）启动器，绕过 `DDPStrategy(gloo)` 崩溃 |

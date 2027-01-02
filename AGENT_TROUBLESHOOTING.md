@@ -71,8 +71,22 @@
      - Tier 1: `cut0`, `rp=1.35`, `seed`
      - Tier 2: `cut0`, `rp=1.50`, `seed + 1`
      - Tier 3: `cut0`, `rp=1.50`, `seed + 2`
-     - Tier 4 (hard fallback): `cut5`, `rp=1.35`, `seed` *(restore original `hz/max_sec`)*
-  4. **Pure NumPy Guard**: Reject outputs with consecutive silence (`50ms` RMS `< -45 dBFS`) `> 1.5s` (`max_silence_sec > 1.5s`, tightened from `2.5s` to catch abnormal mid-sentence pauses), overall silence ratio `> 45%`, or `dur > max_allowed_dur`. Do **not** globally lock `rp=1.50`, as `rp=1.50` can itself trigger silence loops on other sentences (e.g., fast banter). Both `tts_api_server.py` and `scripts/infer_v4lora_v5voc.py` enforce this rule and expose `X-Max-Silence-Sec` / `max_silence_sec`.
+     - Tier 4 (hard fallback): `cut5`, `rp=1.35`, `seed` *(**keep** `hz/max_sec` early-stop cap and `_active_token_limit` active)*
+  4. **Pure NumPy Guard + Best-Candidate Selection + Internal Silence Compression**: Reject outputs with consecutive silence (`50ms` RMS `< -45 dBFS`) `> 1.5s` (`max_silence_sec > 1.5s`), overall silence ratio `> 45%`, or `dur > max_allowed_dur`. If no tier passes cleanly, keep the candidate with the **smallest `max_consec_silence_s`** (never blindly overwrite with the last failed Tier 4 result). As a final safety net, `compress_internal_silence()` compresses abnormal internal dead-air runs (`> 1.2s`) smoothly down to `0.55s` with a `10 ms` cosine crossfade. Do **not** globally lock `rp=1.50`.
+
+### 3.2 Streaming Pacing & Text Normalization
+- **Fixed short inter-sentence pause sounds robotic**: Using a flat `0.14s` pause between streamed chunks feels rushed and mechanical. Use **punctuation-driven dynamic pauses** with `±0.04s` random jitter:
+  - Ellipsis / newline (`……` / `\n`): `0.58–0.72s`
+  - Exclamation / question (`！` / `？`): `0.45–0.55s`
+  - Standard period (`。`): `0.38–0.48s`
+  - Tight continuation (comma / short connective): `0.20–0.28s`
+- **Half-width punctuation bypasses pause rules**: Always run `normalize_tts_text()` before splitting and synthesis to convert `...` / `......` → `……`, `?!` / `!?` → `？！` / `！？`, strip stray stage directions (e.g. `*sigh*`, `（微笑）`, `【…】`), and collapse redundant whitespace.
+
+### 3.3 OpenAI Client Compatibility (`/v1/models` & Built-in Voice Fallback)
+- **Symptom**: Third-party clients (SillyTavern, Open WebUI) fail connection tests (`404` on `/v1/models`) or fail with `400` because they send OpenAI built-in voices like `alloy` or `nova`.
+- **Deterministic Fix**:
+  1. Expose `GET /v1/models` returning standard OpenAI list format with placeholder IDs (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) plus currently loaded local character IDs.
+  2. Map OpenAI built-in voice names (`alloy`, `ash`, `coral`, `echo`, `fable`, `nova`, `onyx`, `sage`, `shimmer`, etc.) and omitted `voice` to the default character & emotion, returning `X-Voice-Fallback` header and logging the fallback. Keep returning `400` for genuinely unknown custom `character` or `character:emotion` strings so typos are not silently swallowed.
 
 ### 3.2 Audio Gain & Reference Selection Taboos
 - **Never attenuate / loudness-normalize input reference WAVs**: Stepping down a high-energy reference (e.g., to `-16 dBFS`) breaks acoustic conditioning and amplifies hoarseness/noise.

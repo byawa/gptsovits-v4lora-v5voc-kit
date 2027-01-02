@@ -146,6 +146,71 @@ def trim_trailing_silence(
     return audio[:cut_end] if cut_end < audio.shape[0] else audio
 
 
+def compress_internal_silence(
+    audio: np.ndarray,
+    sr: int,
+    win_ms: float = 50.0,
+    silence_thresh_db: float = -45.0,
+    max_internal_silence_s: float = 1.2,
+    target_silence_s: float = 0.55,
+    fade_ms: float = 10.0,
+) -> np.ndarray:
+    """Compress abnormal internal dead-air runs (> max_internal_silence_s) with smooth cosine crossfade."""
+    if audio.size == 0 or sr <= 0:
+        return audio
+    mono = audio.mean(axis=1) if audio.ndim > 1 else audio
+    win = max(1, int(round(sr * (win_ms / 1000.0))))
+    n_frames = mono.shape[0] // win
+    if n_frames < 2:
+        return audio
+    usable = mono[: n_frames * win].reshape(n_frames, win)
+    frame_rms = np.sqrt(np.mean(np.square(usable), axis=1))
+    frame_db = 20.0 * np.log10(np.maximum(frame_rms, 1e-12))
+    is_silent = frame_db < silence_thresh_db
+
+    max_frames = int(round(max_internal_silence_s * 1000.0 / win_ms))
+    target_frames = max(2, int(round(target_silence_s * 1000.0 / win_ms)))
+    fade_samples = max(1, int(round(sr * (fade_ms / 1000.0))))
+
+    segments = []
+    i = 0
+    changed = False
+    while i < n_frames:
+        if not is_silent[i]:
+            j = i
+            while j < n_frames and not is_silent[j]:
+                j += 1
+            segments.append(audio[i * win : j * win].astype(np.float32, copy=True))
+            i = j
+        else:
+            j = i
+            while j < n_frames and is_silent[j]:
+                j += 1
+            run_len = j - i
+            is_internal = (i > 0 and j < n_frames)
+            if is_internal and run_len > max_frames:
+                half = target_frames // 2
+                left_part = audio[i * win : (i + half) * win].astype(np.float32, copy=True)
+                right_part = audio[(j - (target_frames - half)) * win : j * win].astype(np.float32, copy=True)
+                if left_part.size > fade_samples:
+                    ramp = 0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, fade_samples, dtype=np.float32))
+                    left_part[-fade_samples:] *= ramp
+                if right_part.size > fade_samples:
+                    ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, np.pi, fade_samples, dtype=np.float32))
+                    right_part[:fade_samples] *= ramp
+                segments.append(np.concatenate([left_part, right_part]))
+                changed = True
+            else:
+                segments.append(audio[i * win : j * win].astype(np.float32, copy=True))
+            i = j
+
+    if n_frames * win < audio.shape[0]:
+        segments.append(audio[n_frames * win :].astype(np.float32, copy=True))
+    if not changed:
+        return audio
+    return np.concatenate(segments)
+
+
 def apply_peak_ceiling_only(audio: np.ndarray, peak_ceiling_db: float = -1.0) -> tuple[np.ndarray, float]:
     """Downward-only peak limiter (-1.0 dBFS). Never boosts quiet audio."""
     if audio.size == 0:
@@ -329,14 +394,10 @@ class V4LoRAV5VocoderTTS:
 
         try:
             for att in attempts:
-                if att["text_split_method"] == "cut0":
-                    self.tts.configs.hz = self.TOKENS_PER_SEC
-                    self.tts.configs.max_sec = int(math.ceil(max_allowed_dur)) + 1
-                    self._active_token_limit = token_limit
-                else:
-                    self.tts.configs.hz = self._orig_hz
-                    self.tts.configs.max_sec = self._orig_max_sec
-                    self._active_token_limit = None
+                # Keep early-stop cap active even in Tier 4 (cut5) to prevent runaway silence loops
+                self.tts.configs.hz = self.TOKENS_PER_SEC
+                self.tts.configs.max_sec = int(math.ceil(max_allowed_dur)) + 1
+                self._active_token_limit = token_limit
 
                 req = {
                     "text": text,
@@ -400,10 +461,14 @@ class V4LoRAV5VocoderTTS:
                     **diag,
                 })
 
-                chosen_audio = audio_np
-                chosen_sr = int(sr)
-                chosen_attempt = att
-                chosen_diag = diag
+                if chosen_diag is None or diag["passed"] or (
+                    not chosen_diag["passed"]
+                    and diag["max_consec_silence_s"] < chosen_diag["max_consec_silence_s"]
+                ):
+                    chosen_audio = audio_np
+                    chosen_sr = int(sr)
+                    chosen_attempt = att
+                    chosen_diag = diag
 
                 if diag["passed"]:
                     break
@@ -416,6 +481,9 @@ class V4LoRAV5VocoderTTS:
             raise RuntimeError("All synthesis attempts aborted by silence-loop guard.")
 
         trimmed_audio = trim_trailing_silence(chosen_audio, chosen_sr, keep_tail_s=0.3)
+        trimmed_audio = compress_internal_silence(
+            trimmed_audio, chosen_sr, max_internal_silence_s=1.2, target_silence_s=0.55
+        )
         gain_db = 0.0
         if peak_limiter:
             trimmed_audio, gain_db = apply_peak_ceiling_only(trimmed_audio, peak_ceiling_db=-1.0)
