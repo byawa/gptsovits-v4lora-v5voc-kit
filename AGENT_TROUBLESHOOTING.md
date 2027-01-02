@@ -8,13 +8,13 @@
 
 ## 1. Environment & Compatibility (Windows / Blackwell `sm_120`)
 
-### 1.1 ~18-Second Inference Stall on Unseen Lengths (`sm_120`)
-- **Symptom**: Warm Japanese inference takes ~18–20s per utterance whenever input/output token length changes (`enc_p` / `flow` / `dec` stalls).
-- **Root Cause**: `tools/acceleration.py` enables `torch_static_cuda_graph` (`AccelInference`) by default; on Blackwell `sm_120`, CUDA graph capture/recompilation triggers heavy stalls on every unseen `codes` sequence length.
+### 1.1 6–10× Inference Stall with CUDA Graphs on Blackwell (`sm_120`)
+- **Symptom**: Enabling CUDA Graphs triggers a severe `~25s/it` stall in the synthesis stage on Windows RTX 5060 (`sm_120`), driving cold start to `35–41s` and average latency up **6–10×** (e.g., `v4 LoRA + v5 Vocoder`: `4.86s → 29.61s`; `v5turbo`: `2.47s → 26.45s`).
+- **Root Cause**: `tools/acceleration.py` enables `torch_static_cuda_graph` (`AccelInference`) by default; on Blackwell `sm_120` + Windows (`torch 2.11+cu128`), graph capture/recompilation stalls synthesis across both `v4` and `v5`.
 - **Deterministic Fix**:
-  1. Set environment variable **`CUDAGraph=0`** before importing `TTS_infer_pack`.
-  2. Always pass **`parallel_infer=False, use_cuda_graph=False`** in every `tts.run(req)` call.
-  3. Typical latency drops from ~18s down to normal hardware speed (`~1.2–1.5s` on `v5turbo`, `~2.5–4.5s` on `v4 LoRA`).
+  1. Permanently set environment variable **`CUDAGraph=0`** before importing `TTS_infer_pack`.
+  2. Permanently pass **`parallel_infer=False, use_cuda_graph=False`** in every `tts.run(req)` call.
+  3. Typical clean-line latency stays at normal hardware speed (`~1.8s` on `v5turbo`, `~3.6s` on `v4 LoRA + v5 Vocoder`). Note: `flash-attn` (`2.8.3.post2`) also ships no Windows wheel on PyPI, so leave `use_flash_attention=False` unless using a custom build.
 
 ### 1.2 PyTorch 2.6–2.11 `weights_only=True` Checkpoint Load Failures
 - **Symptom**: `UnpicklingError: Weights only load failed` when loading older `.pth` / `.ckpt` weights containing numpy/OmegaConf/argparse globals.
@@ -33,6 +33,11 @@
   - Pin `gradio==3.50.2`, `gradio-client==0.6.1`, and `resampy==0.4.3`.
   - Provide a pure-Python `jieba_fast` shim delegating to `jieba` in `site-packages/jieba_fast/__init__.py` if `jieba_fast` wheel fails to build.
   - Add a `sitecustomize.py` fallback for `torchaudio.load` / `torchaudio.save` backed by `soundfile`.
+
+### 1.5 High-Frequency Electronic Noise Floor in `v5turbo / v5dev` (No SoVITS FT)
+- **Symptom**: Even with fine-tuned GPT weights, sensitive Japanese character voice acting synthesized with base `s2Gv5turbo.pth` (4-step distilled) or `s2Gv5dev.pth` (32-step undistilled, `CFG=1.30`) exhibits audible high-frequency electronic hiss/noise floor compared to fine-tuned `v4 LoRA`.
+- **Root Cause**: Although `v5turbo / v5dev` reduce VRAM by `~1.16 GiB` (`~2.28 vs 3.46 GiB` alloc) without SoVITS LoRA training, skipping SoVITS adaptation leaves residual spectral/electronic artifacts in expressive speech—and 32-step `v5dev` is also slower (`~5.63s` vs `~3.63s` clean-line avg).
+- **Deterministic Fix**: For high-fidelity Japanese character dubbing, stick to **`v4 LoRA + v5 Vocoder`** (runtime `strict=True` swap of `gsv-v5-pretrained/vocoder.pth` onto `s2Gv4.pth + LoRA`). Reserve `v5turbo / v5dev` only for low-VRAM drafts where noise floor is acceptable.
 
 ---
 

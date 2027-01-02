@@ -8,13 +8,13 @@
 
 ## 1. 环境与兼容性（Windows / Blackwell `sm_120`）
 
-### 1.1 推理遇到未见长度时固定停顿约 18 秒（`sm_120`）
-- **现象**：热推理每遇到新的 token 长度，单句耗时就飙升到约 18–20 秒（`enc_p` / `flow` / `dec` 卡顿）。
-- **根因**：`tools/acceleration.py` 默认启用 `torch_static_cuda_graph`（`AccelInference`）；在 Blackwell `sm_120` 上，每次遇到新序列长度都会触发静态 CUDA Graph 重捕获与编译开销。
+### 1.1 Blackwell (`sm_120`) 开启 CUDA Graph 触发 6–10× 合成停顿
+- **现象**：Windows + RTX 5060（`sm_120`）下开启 CUDA Graph 会在合成阶段触发约 `25s/it` 的严重停顿，冷启动飙至 `35–41s`，平均耗时暴增 **6–10×**（例如 `v4 LoRA + v5 Vocoder`：`4.86s → 29.61s`；`v5turbo`：`2.47s → 26.45s`）。
+- **根因**：`tools/acceleration.py` 默认启用 `torch_static_cuda_graph`（`AccelInference`）；在 Blackwell `sm_120` + Windows（`torch 2.11+cu128`）上，无论 `v4` 还是 `v5` 都会触发重捕获与编译停顿。
 - **确定性解法**：
-  1. 在导入 `TTS_infer_pack` 前设置环境变量 **`CUDAGraph=0`**。
-  2. 每次调用 `tts.run(req)` 显式传入 **`parallel_infer=False, use_cuda_graph=False`**。
-  3. 耗时即可恢复至正常硬件速度（`v5turbo` 约 `1.2–1.5s`，`v4 LoRA` 约 `2.5–4.5s`）。
+  1. 在导入 `TTS_infer_pack` 前**永久设置**环境变量 **`CUDAGraph=0`**。
+  2. 每次调用 `tts.run(req)` **永久显式传入** **`parallel_infer=False, use_cuda_graph=False`**。
+  3. 干净句耗时即可恢复正常硬件速度（`v5turbo` 约 `1.8s`，`v4 LoRA + v5 Vocoder` 约 `3.6s`）。另注：PyPI 上 `flash-attn`（`2.8.3.post2`）无 Windows wheel，无自定义编译包时保持 `use_flash_attention=False`。
 
 ### 1.2 PyTorch 2.6–2.11 `weights_only=True` 加载旧权重报错
 - **现象**：加载包含 numpy/OmegaConf/argparse 对象的旧 `.pth` / `.ckpt` 时抛 `UnpicklingError: Weights only load failed`。
@@ -33,6 +33,11 @@
   - 锁定 `gradio==3.50.2`、`gradio-client==0.6.1`、`resampy==0.4.3`。
   - 若 `jieba_fast` 编译失败，在 `site-packages/jieba_fast/__init__.py` 放置委托 `jieba` 的纯 Python 兼容模块。
   - 在 `site-packages/sitecustomize.py` 中为 `torchaudio.load` / `torchaudio.save` 添加基于 `soundfile` 的回退实现。
+
+### 1.5 高敏日语配音下 `v5turbo / v5dev`（免 SoVITS 微调）存在高频电音底噪
+- **现象**：即使搭配微调后的 GPT 权重，免 SoVITS LoRA 的 `s2Gv5turbo.pth`（4 步蒸馏）与 `s2Gv5dev.pth`（32 步无蒸馏，`CFG=1.30`）在敏感日语角色配音下仍存在可闻的高频电音底噪。
+- **根因**：`v5turbo / v5dev` 虽能省约 `1.16 GiB` 显存（`~2.28 vs 3.46 GiB` alloc），但跳过 SoVITS 角色微调后仍会残留高频电音瑕疵；且 32 步 `v5dev` 速度反而慢于封板方案（干净句均值 `~5.63s` vs `~3.63s`）。
+- **确定性解法**：追求高保真与低底噪时请坚持 **`v4 LoRA + v5 Vocoder`**（在 `s2Gv4.pth + LoRA` 上运行时以 `strict=True` 替换加载 `gsv-v5-pretrained/vocoder.pth`）。`v5turbo / v5dev` 仅适合对底噪不敏感的低显存草稿试听。
 
 ---
 
