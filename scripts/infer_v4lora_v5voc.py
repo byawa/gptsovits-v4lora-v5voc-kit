@@ -120,6 +120,35 @@ def analyze_silence(
     }
 
 
+def trim_leading_silence(
+    audio: np.ndarray,
+    sr: int,
+    win_ms: float = 10.0,
+    silence_thresh_db: float = -45.0,
+    keep_lead_s: float = 0.05,
+) -> np.ndarray:
+    """Trim dead-air leading silence using short frames while keeping keep_lead_s natural onset."""
+    if audio.size == 0 or sr <= 0:
+        return audio
+    mono = audio.mean(axis=1) if audio.ndim > 1 else audio
+    win = max(1, int(round(sr * (win_ms / 1000.0))))
+    n_frames = mono.shape[0] // win
+    if n_frames == 0:
+        return audio
+    usable = mono[: n_frames * win].reshape(n_frames, win)
+    frame_rms = np.sqrt(np.mean(np.square(usable), axis=1))
+    frame_db = 20.0 * np.log10(np.maximum(frame_rms, 1e-12))
+    voiced = np.where(frame_db >= silence_thresh_db)[0]
+    if voiced.size == 0:
+        return audio
+    first_voiced_start = int(voiced[0] * win)
+    keep_samples = int(round(sr * keep_lead_s))
+    cut_start = max(0, first_voiced_start - keep_samples)
+    if cut_start > 0:
+        return audio[cut_start:]
+    return audio
+
+
 def trim_trailing_silence(
     audio: np.ndarray,
     sr: int,
@@ -480,7 +509,8 @@ class V4LoRAV5VocoderTTS:
         if chosen_audio is None:
             raise RuntimeError("All synthesis attempts aborted by silence-loop guard.")
 
-        trimmed_audio = trim_trailing_silence(chosen_audio, chosen_sr, keep_tail_s=0.3)
+        trimmed_audio = trim_leading_silence(chosen_audio, chosen_sr, keep_lead_s=0.05)
+        trimmed_audio = trim_trailing_silence(trimmed_audio, chosen_sr, keep_tail_s=0.3)
         trimmed_audio = compress_internal_silence(
             trimmed_audio, chosen_sr, max_internal_silence_s=1.2, target_silence_s=0.55
         )

@@ -1112,7 +1112,7 @@ def _stream_synthesis_generator(
             yield _build_streaming_wav_header(sr=48000, channels=1, bits_per_sample=16)
 
         for idx, chunk_text in enumerate(chunks):
-            chunk_seed = seed + idx * 17
+            chunk_seed = seed + idx
             next_chunk = chunks[idx + 1] if idx < len(chunks) - 1 else None
             pause = _calc_dynamic_pause(chunk_text, next_chunk, rng)
             synth_text = chunk_text.strip()
@@ -1282,331 +1282,1085 @@ async def openai_audio_speech(req: OpenAISpeechRequest):
 
 
 HTML_PAGE = r"""<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GPT-SoVITS Multi-Character TTS Workbench</title>
+  <title>GPT-SoVITS Voice Studio</title>
   <style>
-    :root {
-      --bg: #f3f5fa; --card: #ffffff; --surface: #f8f9fc;
-      --text: #181c26; --muted: #647084; --border: #e1e5ee;
-      --accent: #4f46e5; --accent-hover: #4338ca; --accent-soft: #eef2ff;
-      --ok: #067647; --ok-soft: #ecfdf3;
-      --warn: #b54708; --warn-soft: #fffaeb; --warn-border: #fedf89;
-      --err: #b42318; --shadow: 0 12px 36px rgba(15, 23, 42, 0.07);
+    :root, [data-theme="light"] {
+      --bg: #F8F8F7;
+      --card: #FFFFFF;
+      --subtle: #F2F2F0;
+      --subtle-hover: #EAEAE7;
+      --border: #E5E5E3;
+      --border-strong: #D1D1CE;
+      --ink: #18181B;
+      --ink-muted: #6E6E77;
+      --ink-faint: #9B9BA3;
+      --btn-bg: #18181B;
+      --btn-fg: #FFFFFF;
+      --btn-hover: #2E2E33;
+      --ok: #15803D;
+      --ok-bg: #F0FDF4;
+      --warn: #B45309;
+      --warn-bg: #FFFBEB;
+      --warn-bd: #FDE68A;
+      --err: #B91C1C;
+      --err-bg: #FEF2F2;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.03);
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0e1118; --card: #161b26; --surface: #111620;
-        --text: #edf1f8; --muted: #94a0b8; --border: #272f40;
-        --accent: #6366f1; --accent-hover: #818cf8; --accent-soft: #1f2540;
-        --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.12);
-        --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.1); --warn-border: rgba(251, 191, 36, 0.3);
-        --err: #f87171; --shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
-      }
+    [data-theme="dark"] {
+      --bg: #0B0B0D;
+      --card: #141417;
+      --subtle: #1C1C20;
+      --subtle-hover: #25252B;
+      --border: #27272A;
+      --border-strong: #3A3A40;
+      --ink: #F4F4F5;
+      --ink-muted: #9A9AA3;
+      --ink-faint: #6D6D76;
+      --btn-bg: #F4F4F5;
+      --btn-fg: #09090B;
+      --btn-hover: #E4E4E7;
+      --ok: #4ADE80;
+      --ok-bg: rgba(74, 222, 128, 0.1);
+      --warn: #FBBF24;
+      --warn-bg: rgba(251, 191, 36, 0.08);
+      --warn-bd: rgba(251, 191, 36, 0.25);
+      --err: #F87171;
+      --err-bg: rgba(248, 113, 113, 0.1);
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
     }
+
     * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
     body {
-      margin: 0; min-height: 100vh;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: var(--bg); color: var(--text);
-      display: flex; justify-content: center; padding: 26px 16px 40px;
-      line-height: 1.45;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      padding: 28px 18px 56px;
+      transition: background 0.18s ease, color 0.18s ease;
     }
-    .app { width: 100%; max-width: 820px; }
-    .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 18px; padding: 24px 26px; box-shadow: var(--shadow);
+    .shell {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
     }
-    .header {
-      display: flex; align-items: flex-start; justify-content: space-between;
-      gap: 14px; flex-wrap: wrap; margin-bottom: 18px;
-      padding-bottom: 16px; border-bottom: 1px solid var(--border);
+
+    /* Section 1: Minimal Header & Compact Voice Bar */
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
     }
-    .header h1 { margin: 0 0 4px; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
-    .subtitle { margin: 0; font-size: 12.5px; color: var(--muted); }
-    .status-pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500;
-      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
     }
-    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-    .section {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;
+    .brand h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
     }
-    .section-accent { background: var(--accent-soft); }
-    .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-    .section-title { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
-    textarea, select, input[type="number"], input[type="text"], input[type="password"] {
-      width: 100%; padding: 9px 12px; font-size: 14px; border-radius: 10px;
-      border: 1px solid var(--border); background: var(--card); color: var(--text); outline: none;
+    .brand-tag {
+      font-size: 12px;
+      color: var(--ink-muted);
+      font-weight: 500;
     }
-    textarea:focus, select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12); }
-    textarea { min-height: 76px; resize: vertical; line-height: 1.55; }
-    #textInput { min-height: 106px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .grid-3 { display: grid; grid-template-columns: 1fr 0.9fr 1.3fr; gap: 12px; align-items: start; }
-    .char-meta { font-size: 12px; color: var(--muted); margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
-    .badge.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
-    button.badge { padding: 3px 9px; font-size: 11px; font-weight: 600; border-radius: 999px; cursor: pointer; }
-    button.badge:disabled { opacity: 0.55; cursor: not-allowed; }
-    dialog.modal {
-      width: min(760px, 92vw); max-height: 84vh; border: 1px solid var(--border);
-      border-radius: 16px; padding: 0; background: var(--card); color: var(--text);
+    .header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .conn-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    .conn-dot.off { background: var(--ink-faint); }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .icon-btn:hover { background: var(--subtle); border-color: var(--border-strong); }
+    .icon-btn svg { width: 15px; height: 15px; }
+
+    .voice-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
       box-shadow: var(--shadow);
     }
-    dialog.modal::backdrop { background: rgba(10, 14, 24, 0.5); }
-    .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
-    .modal-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
-    .modal-body { padding: 14px 18px; max-height: 62vh; overflow: auto; }
-    .modal-body pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.6; color: var(--text); }
-    .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--border); }
-    .override-panel { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
-    .override-panel summary { font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
-    .override-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; margin-top: 10px; align-items: end; }
-    @media (max-width: 640px) { .override-grid { grid-template-columns: 1fr; } }
-    .translate-actions { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-    .translate-status { font-size: 12px; color: var(--muted); flex: 1; min-width: 160px; }
-    .translate-status.ok { color: var(--ok); }
-    .translate-status.err { color: var(--err); }
-    details.api-settings { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; }
-    details.api-settings summary { font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
-    .preset-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 8px; }
-    .chip-btn { padding: 4px 10px; font-size: 11.5px; font-weight: 500; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; }
-    .chip-btn:hover { border-color: var(--accent); color: var(--accent); }
-    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
-    .settings-grid .full { grid-column: 1 / -1; }
-    .inline-model-row { display: flex; gap: 6px; }
-    .inline-model-row input { flex: 1; }
-    .speed-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-    .speed-header label { margin-bottom: 0; }
-    .speed-val { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 700; color: var(--accent); }
-    .speed-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); }
-    input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; margin: 0; }
-    .toggles-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-    .toggle-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); font-size: 12.5px; cursor: pointer; margin: 0; font-weight: 500; }
-    .toggle-item.disabled { opacity: 0.55; cursor: not-allowed; }
-    .toggle-item input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; cursor: pointer; }
-    .notice { display: none; margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5; background: var(--warn-soft); border: 1px solid var(--warn-border); color: var(--warn); }
-    .notice.show { display: block; }
-    .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
-    button, .btn-link { appearance: none; border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
-    #transBtn { background: var(--card); color: var(--accent); border: 1px solid var(--accent); padding: 7px 13px; font-size: 12.5px; }
-    #genBtn { flex: 1; background: var(--accent); color: #fff; min-height: 42px; }
-    #genBtn:hover:not(:disabled) { background: var(--accent-hover); }
-    #genBtn:disabled, #transBtn:disabled { opacity: 0.6; cursor: wait; }
-    .btn-link { background: var(--card); color: var(--text); border: 1px solid var(--border); min-height: 42px; }
-    .btn-link:hover:not(.disabled) { border-color: var(--accent); color: var(--accent); }
-    .btn-link.disabled { pointer-events: none; opacity: 0.45; }
-    audio { width: 100%; height: 40px; margin-top: 4px; }
-    .metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-    .metric-chip { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-variant-numeric: tabular-nums; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
-    .metric-chip strong { color: var(--text); font-weight: 600; }
-    .status { margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
-    .status.ok { color: var(--ok); }
-    .status.err { color: var(--err); }
-    @media (max-width: 640px) { .card { padding: 18px; } .grid-2, .grid-3, .settings-grid, .toggles-bar { grid-template-columns: 1fr; } }
+    .voice-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .voice-field span.vf-lbl {
+      font-size: 12px;
+      color: var(--ink-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .voice-bar select {
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--subtle);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 26px 6px 10px;
+      cursor: pointer;
+      background-image: linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%),
+                        linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+      background-position: calc(100% - 13px) 52%, calc(100% - 9px) 52%;
+      background-size: 4px 4px, 4px 4px;
+      background-repeat: no-repeat;
+      outline: none;
+      transition: background-color 0.14s, border-color 0.14s;
+    }
+    .voice-bar select:hover { background-color: var(--subtle-hover); }
+    .voice-bar select:focus { border-color: var(--ink); }
+    .v-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+    .voice-bar-right {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .ghost-btn:hover:not(:disabled) { background: var(--subtle); border-color: var(--border-strong); }
+    .ghost-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .ghost-btn.active-dot::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    .ghost-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* Section 2: Hero Script Card (Tabbed) */
+    .hero-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      transition: border-color 0.25s;
+    }
+    .hero-card.flash-ok { animation: borderFlash 0.9s ease; }
+    @keyframes borderFlash {
+      0% { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+      100% { border-color: var(--border); box-shadow: var(--shadow); }
+    }
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      position: relative;
+      appearance: none;
+      background: transparent;
+      border: none;
+      padding: 13px 2px 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: color 0.14s;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.is-active {
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .tab-btn.is-active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: var(--ink);
+      border-radius: 2px 2px 0 0;
+    }
+    .tab-meta {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--ink-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+
+    .tab-panel { display: none; padding: 18px 20px 14px; }
+    .tab-panel.is-active { display: block; }
+
+    .script-area {
+      width: 100%;
+      min-height: 158px;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 16px;
+      line-height: 1.72;
+      resize: vertical;
+      outline: none;
+      padding: 2px 0;
+    }
+    .script-area::placeholder { color: var(--ink-faint); }
+    .aux-area {
+      width: 100%;
+      min-height: 112px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--subtle);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14.5px;
+      line-height: 1.65;
+      padding: 12px 14px;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .aux-area:focus { border-color: var(--ink); background: var(--card); }
+    .aux-area::placeholder { color: var(--ink-faint); }
+
+    .inline-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .inline-left, .inline-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .char-count {
+      font-size: 12px;
+      color: var(--ink-faint);
+      font-variant-numeric: tabular-nums;
+    }
+    .text-btn {
+      background: transparent;
+      border: none;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+      transition: color 0.14s, background 0.14s;
+    }
+    .text-btn:hover { color: var(--ink); background: var(--subtle); }
+
+    /* Custom Toggle Pills (replaces native checkboxes) */
+    .mode-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .pill-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.14s, background 0.14s, color 0.14s;
+    }
+    .pill-check:hover:not(.disabled) { border-color: var(--border-strong); color: var(--ink); }
+    .pill-check.is-checked {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: var(--btn-bg);
+    }
+    .pill-check.disabled { opacity: 0.45; cursor: not-allowed; }
+    .pill-check .p-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: currentColor; opacity: 0.45;
+    }
+    .pill-check.is-checked .p-dot { opacity: 1; }
+    .reason-note { font-size: 12px; color: var(--ink-faint); }
+
+    .btn-primary-sm {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: none;
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s, opacity 0.14s;
+    }
+    .btn-primary-sm:hover:not(:disabled) { background: var(--btn-hover); }
+    .btn-primary-sm:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .api-drawer {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: none;
+    }
+    .api-drawer.open { display: block; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .form-grid .full { grid-column: 1 / -1; }
+    .f-lbl {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+    .f-input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--ink);
+      font-size: 13px;
+      outline: none;
+    }
+    .f-input:focus { border-color: var(--ink); background: var(--card); }
+    .inline-row { display: flex; gap: 6px; }
+    .inline-row .f-input { flex: 1; }
+    .preset-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+    .msg-line {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 8px;
+      min-height: 16px;
+      line-height: 1.45;
+    }
+    .msg-line.ok { color: var(--ok); }
+    .msg-line.err { color: var(--err); }
+
+    /* Unified bottom parameter strip inside Hero Card */
+    .param-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 12px 20px;
+      background: var(--subtle);
+      border-top: 1px solid var(--border);
+    }
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s;
+    }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn.is-selected {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+    }
+
+    .speed-ctrl {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .speed-ctrl span.s-lbl { font-size: 12px; color: var(--ink-muted); font-weight: 500; }
+    .speed-val {
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      min-width: 38px;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    input[type="range"].studio-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 96px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].studio-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--btn-bg);
+      border: 2px solid var(--card);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+    input[type="range"].studio-range::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--btn-bg);
+      border: 2px solid var(--card);
+      cursor: pointer;
+    }
+
+    /* Custom Switch (replaces native checkbox) */
+    .switch-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      border: none;
+      padding: 4px 2px;
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+    }
+    .switch-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .switch-track {
+      position: relative;
+      width: 32px;
+      height: 18px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      transition: background 0.16s;
+      flex-shrink: 0;
+    }
+    .switch-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--card);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+      transition: transform 0.16s;
+    }
+    .switch-btn[aria-checked="true"] .switch-track { background: var(--btn-bg); }
+    .switch-btn[aria-checked="true"] .switch-thumb { transform: translateX(14px); background: var(--btn-fg); }
+
+    .adv-strip {
+      display: none;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 10px 20px 12px;
+      background: var(--subtle);
+      border-top: 1px solid var(--border);
+    }
+    .adv-strip.open { display: flex; }
+    .adv-seed {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .adv-seed input {
+      width: 120px;
+      padding: 5px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+    }
+    .adv-seed input:focus { border-color: var(--ink); }
+
+    /* Section 3: Output & Custom Minimal Player */
+    .output-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .gen-row { display: flex; gap: 10px; align-items: center; }
+    #genBtn {
+      flex: 1;
+      height: 44px;
+      border: none;
+      border-radius: 10px;
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      transition: background 0.14s, opacity 0.14s;
+    }
+    #genBtn:hover:not(:disabled) { background: var(--btn-hover); }
+    #genBtn:disabled { opacity: 0.6; cursor: wait; }
+    #genBtn.is-busy { animation: btnPulse 1.3s ease-in-out infinite; }
+    @keyframes btnPulse { 0%, 100% { opacity: 0.92; } 50% { opacity: 0.58; } }
+
+    .notice-bar {
+      display: none;
+      padding: 8px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--warn-bd);
+      background: var(--warn-bg);
+      color: var(--warn);
+      font-size: 12px;
+    }
+    .notice-bar.show { display: block; }
+
+    /* Custom Minimal Audio Player */
+    .player {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+    }
+    .play-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: opacity 0.14s, background 0.14s;
+    }
+    .play-btn:hover:not(:disabled) { background: var(--btn-hover); }
+    .play-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+    .play-btn svg { width: 14px; height: 14px; }
+    .scrub-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .scrub-track {
+      position: relative;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .scrub-rail {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      overflow: hidden;
+    }
+    .scrub-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ink);
+      border-radius: 999px;
+      transition: width 0.06s linear;
+    }
+    .time-txt {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .dl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .dl-btn:hover:not(.disabled) { background: var(--subtle-hover); border-color: var(--border-strong); }
+    .dl-btn.disabled { opacity: 0.35; pointer-events: none; }
+    .dl-btn svg { width: 13px; height: 13px; }
+
+    .metrics-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .m-chip {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .m-chip strong { color: var(--ink); font-weight: 600; }
+
+    .out-status {
+      font-size: 12px;
+      color: var(--ink-muted);
+      white-space: pre-wrap;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+    .out-status.ok { color: var(--ok); }
+    .out-status.err { color: var(--err); }
+
+    /* Expandable History */
+    .hist-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+    .hist-toggle:hover { color: var(--ink); }
+    .hist-list {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .hist-list.open { display: flex; }
+    .hist-empty { font-size: 12px; color: var(--ink-faint); padding: 4px 0; }
+    .hist-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: var(--subtle);
+      border: 1px solid transparent;
+    }
+    .hist-meta { min-width: 0; flex: 1; }
+    .hist-text { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hist-sub { font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+    .hist-actions { display: inline-flex; gap: 5px; flex-shrink: 0; }
+
+    /* Clean Dialog Modals */
+    dialog.modal {
+      width: min(720px, 92vw);
+      max-height: 84vh;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0;
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+    }
+    dialog.modal::backdrop { background: rgba(0, 0, 0, 0.42); backdrop-filter: blur(2px); }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .modal-body { padding: 16px 18px; max-height: 60vh; overflow: auto; }
+    .modal-body pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.65;
+    }
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 640px) {
+      body { padding: 16px 12px 40px; }
+      .voice-bar-right { margin-left: 0; width: 100%; }
+      .v-sep { display: none; }
+      .form-grid { grid-template-columns: 1fr; }
+      .tab-meta { display: none; }
+      .param-strip { gap: 10px; }
+    }
   </style>
 </head>
 <body>
-  <main class="app">
-    <div class="card">
-      <header class="header">
-        <div>
-          <h1>Multi-Character GPT-SoVITS TTS Workbench</h1>
-          <p class="subtitle">v4 LoRA + runtime v5 Vocoder (48 kHz) · OpenAI-compatible <code>/v1/audio/speech</code></p>
+  <main class="shell">
+    <!-- Top Header & Compact Voice Strip -->
+    <header>
+      <div class="header-row">
+        <div class="brand">
+          <h1>GPT-SoVITS Voice Studio</h1>
+          <span class="brand-tag">v4 LoRA · v5 Vocoder · 48 kHz</span>
         </div>
-        <div class="status-pill"><span class="status-dot"></span><span id="healthText">Connecting…</span></div>
-      </header>
+        <div class="header-actions">
+          <div class="conn-pill">
+            <span class="conn-dot off" id="connDot"></span>
+            <span id="healthText">Connecting…</span>
+          </div>
+          <button type="button" class="icon-btn" id="themeToggle" title="Toggle light / dark theme" aria-label="Toggle light / dark theme">
+            <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg id="themeIconSun" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          </button>
+        </div>
+      </div>
 
-      <section class="section section-accent">
-        <div class="grid-2">
-          <div>
-            <label for="charSelect">Character (characters/*.yaml)</label>
-            <select id="charSelect"></select>
-          </div>
-          <div>
-            <label for="emotionSelect">Emotion Preset</label>
-            <select id="emotionSelect"></select>
-          </div>
+      <div class="voice-bar" style="margin-top: 12px;">
+        <div class="voice-field">
+          <span class="vf-lbl">Voice</span>
+          <select id="charSelect"></select>
         </div>
-        <div class="char-meta">
-          <span id="charDesc">Loading characters…</span>
-          <button type="button" class="badge" id="styleBadge" disabled>No style card</button>
+        <div class="v-sep"></div>
+        <div class="voice-field">
+          <span class="vf-lbl">Emotion</span>
+          <select id="emotionSelect"></select>
         </div>
-        <details class="override-panel" id="overrideRefPanel">
-          <summary>Temporary Reference Audio Override (optional, does not modify YAML)</summary>
-          <div class="override-grid">
-            <div>
-              <label for="overrideRefFile">Local reference audio (.wav / .mp3 / .ogg)</label>
-              <input id="overrideRefFile" type="file" accept=".wav,.mp3,.ogg,.flac,audio/*" style="font-size:12px;padding:6px 8px;background:var(--card);border:1px solid var(--border);border-radius:10px;width:100%;" />
-            </div>
-            <div>
-              <label for="overridePromptText">Matching reference transcript</label>
-              <input id="overridePromptText" type="text" placeholder="Enter the exact text spoken in the reference clip" />
-            </div>
-          </div>
-          <div class="translate-actions" style="margin-top:8px;">
-            <button type="button" class="chip-btn" id="clearOverrideRefBtn">Clear & Restore Default</button>
-            <span id="overrideRefStatus" class="translate-status">Using YAML default emotion reference audio.</span>
-          </div>
-        </details>
-      </section>
+        <div class="voice-bar-right">
+          <button type="button" class="ghost-btn" id="styleBadge" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span id="styleBadgeTxt">No card</span>
+          </button>
+          <button type="button" class="ghost-btn" id="openRefBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+            <span id="openRefTxt">Temp Ref</span>
+          </button>
+        </div>
+      </div>
+    </header>
 
-      <section class="section">
-        <div class="section-head"><span class="section-title">Optional Translation / Voice-Acting Polish</span></div>
-        <textarea id="zhInput" placeholder="Enter source text or a Japanese draft…"></textarea>
-        <div class="preset-bar" style="margin:8px 0 6px;align-items:center;">
-          <label class="chip-btn" style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
-            <input id="chkTranslate" type="checkbox" checked style="width:auto;margin:0;accent-color:var(--accent);" />
-            <span>Translate to Japanese</span>
-          </label>
-          <label class="chip-btn" id="chkPolishLabel" style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
-            <input id="chkPolish" type="checkbox" checked style="width:auto;margin:0;accent-color:var(--accent);" />
-            <span>Style-Card Polish</span>
-          </label>
-          <span id="polishReasonTag" class="badge" style="display:none;">Style card required</span>
-        </div>
-        <div class="translate-actions">
-          <button id="transBtn" type="button">Translate & Polish</button>
-          <button id="copyPromptBtn" type="button" class="chip-btn" style="padding:7px 12px;font-size:12.5px;">Copy Prompt</button>
-          <span id="transStatus" class="translate-status">No API key? Click Copy Prompt and paste into any chat LLM.</span>
-        </div>
-        <details class="api-settings" id="apiSettingsPanel">
-          <summary>Translation API Settings (OpenAI-compatible)</summary>
-          <div class="preset-bar" id="presetBar">
-            <button type="button" class="chip-btn" id="clearApiBtn">Clear Local Settings</button>
+    <!-- Center Hero Script Card -->
+    <section class="hero-card" id="heroCard">
+      <div class="tab-bar" role="tablist">
+        <button type="button" class="tab-btn is-active" id="tabTarget" role="tab" aria-selected="true">Target Script</button>
+        <button type="button" class="tab-btn" id="tabAI" role="tab" aria-selected="false">AI Translate / Polish</button>
+        <span class="tab-meta" id="charDesc">Loading voices…</span>
+      </div>
+
+      <!-- Tab 1: Target Script -->
+      <div class="tab-panel is-active" id="panelTarget" role="tabpanel">
+        <textarea id="textInput" class="script-area" placeholder="Enter target dialogue line directly, or switch to AI Translate / Polish to generate and fill…"></textarea>
+        <div class="inline-foot">
+          <div class="inline-left">
+            <button type="button" class="ghost-btn" id="fillSampleBtn">Fill sample</button>
+            <button type="button" class="text-btn" id="clearTextBtn">Clear</button>
           </div>
-          <div class="settings-grid">
+          <span class="char-count" id="textCharCount">0 chars</span>
+        </div>
+      </div>
+
+      <!-- Tab 2: AI Translate / Polish -->
+      <div class="tab-panel" id="panelAI" role="tabpanel">
+        <textarea id="zhInput" class="aux-area" placeholder="Enter source text or draft line; output writes back to Target Script…"></textarea>
+        <div class="mode-pills">
+          <button type="button" class="pill-check is-checked" id="pillTranslate" aria-pressed="true">
+            <span class="p-dot"></span><span>Translate to Japanese</span>
+          </button>
+          <button type="button" class="pill-check is-checked" id="pillPolish" aria-pressed="true">
+            <span class="p-dot"></span><span>Style-Card Polish</span>
+          </button>
+          <span class="reason-note" id="polishReasonTag" style="display:none;">Style card required</span>
+        </div>
+        <div class="inline-foot">
+          <div class="inline-left">
+            <button type="button" class="btn-primary-sm" id="transBtn">Translate, Polish & Fill</button>
+            <button type="button" class="ghost-btn" id="copyPromptBtn">Copy Prompt</button>
+          </div>
+          <button type="button" class="ghost-btn" id="toggleApiBtn">API Settings</button>
+        </div>
+        <div class="msg-line" id="transStatus">No API key? Use Copy Prompt with any chat LLM.</div>
+
+        <div class="api-drawer" id="apiDrawer">
+          <div class="preset-row" id="presetBar">
+            <button type="button" class="text-btn" id="clearApiBtn">Clear</button>
+          </div>
+          <div class="form-grid">
             <div class="full">
-              <label for="apiBaseUrl">Base URL</label>
-              <input id="apiBaseUrl" type="text" placeholder="http://127.0.0.1:1234/v1" />
+              <label class="f-lbl" for="apiBaseUrl">Base URL</label>
+              <input id="apiBaseUrl" class="f-input" type="text" placeholder="http://127.0.0.1:1234/v1" />
             </div>
             <div>
-              <label for="apiKey">API Key (optional for local)</label>
-              <input id="apiKey" type="password" placeholder="Stored only in browser localStorage" autocomplete="off" />
+              <label class="f-lbl" for="apiKey">API Key (optional for local)</label>
+              <input id="apiKey" class="f-input" type="password" placeholder="Stored only in browser localStorage" autocomplete="off" />
             </div>
             <div>
-              <label for="apiModel">Model</label>
-              <div class="inline-model-row">
-                <input id="apiModel" type="text" list="modelSuggestions" placeholder="Model ID" />
-                <button type="button" class="chip-btn" id="fetchModelsBtn">Fetch</button>
+              <label class="f-lbl" for="apiModel">Model</label>
+              <div class="inline-row">
+                <input id="apiModel" class="f-input" type="text" list="modelSuggestions" placeholder="Model ID" />
+                <button type="button" class="ghost-btn" id="fetchModelsBtn">Fetch</button>
               </div>
               <datalist id="modelSuggestions"></datalist>
             </div>
           </div>
-        </details>
-      </section>
-
-      <section class="section">
-        <div class="section-head">
-          <span class="section-title">Synthesis</span>
-          <button type="button" class="chip-btn" id="fillSampleBtn">Fill Sample Line</button>
         </div>
-        <label for="textInput">Target Text</label>
-        <textarea id="textInput" placeholder="Enter target dialogue line…"></textarea>
+      </div>
 
-        <div class="grid-3" style="margin-top: 12px;">
-          <div>
-            <label for="formatSelect">Output Format</label>
-            <select id="formatSelect">
-              <option value="wav" selected>WAV (48 kHz lossless)</option>
-              <option value="mp3">MP3 (compressed)</option>
-              <option value="ogg">OGG (Vorbis)</option>
-            </select>
+      <!-- Unified Bottom Parameter Strip -->
+      <div class="param-strip">
+        <div class="seg" id="formatSegGroup" role="radiogroup">
+          <button type="button" class="seg-btn is-selected" data-fmt="wav">WAV</button>
+          <button type="button" class="seg-btn" data-fmt="mp3">MP3</button>
+          <button type="button" class="seg-btn" data-fmt="ogg">OGG</button>
+        </div>
+        <div class="speed-ctrl">
+          <span class="s-lbl">Speed</span>
+          <input id="speedRange" class="studio-range" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
+          <span class="speed-val" id="speedValue" title="Click to reset to 1.00x">1.00x</span>
+        </div>
+        <button type="button" class="switch-btn" id="streamSwitch" role="switch" aria-checked="false">
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span>Stream</span>
+        </button>
+        <button type="button" class="ghost-btn" id="toggleAdvBtn">
+          <span id="advSummaryTag">Seed & Save</span>
+        </button>
+      </div>
+
+      <div class="adv-strip" id="advStrip">
+        <div class="adv-seed">
+          <span class="f-lbl" style="margin:0;">Seed</span>
+          <input id="seedInput" type="number" min="0" max="2147483647" placeholder="Random" />
+        </div>
+        <button type="button" class="switch-btn" id="saveSwitch" role="switch" aria-checked="true">
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span>Save to <code id="outputDirHint">outputs/</code></span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Bottom Output & Custom Minimal Player -->
+    <section class="output-card">
+      <div class="notice-bar" id="oggStreamNotice">Note: Browsers have limited native support for chained OGG streams; audio will buffer before playback. Use WAV for live playback.</div>
+      <div class="gen-row">
+        <button type="button" id="genBtn">Synthesize</button>
+      </div>
+
+      <div class="player">
+        <audio id="audioPlayer" preload="metadata" style="display:none;"></audio>
+        <button type="button" class="play-btn" id="playBtn" disabled aria-label="Play or pause">
+          <svg id="iconPlay" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <svg id="iconPause" style="display:none;" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        </button>
+        <div class="scrub-wrap">
+          <div class="scrub-track" id="scrubTrack">
+            <div class="scrub-rail"><div class="scrub-fill" id="scrubFill"></div></div>
           </div>
-          <div>
-            <label for="seedInput">Seed (blank = random)</label>
-            <input id="seedInput" type="number" min="0" max="2147483647" placeholder="Random" />
-          </div>
-          <div>
-            <div class="speed-header">
-              <label for="speedRange">Speed</label>
-              <span class="speed-val" id="speedValue">1.00x</span>
-            </div>
-            <div class="speed-row">
-              <input id="speedRange" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
-              <button type="button" class="chip-btn" id="speedResetBtn">Reset</button>
-            </div>
-          </div>
         </div>
+        <span class="time-txt" id="timeTxt">0:00 / 0:00</span>
+        <a id="downloadLink" class="dl-btn disabled" download="tts.wav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="dlTxt">WAV</span>
+        </a>
+      </div>
 
-        <div class="toggles-bar">
-          <label class="toggle-item" for="streamToggle">
-            <span>Streaming output (<code>stream=true</code>)</span>
-            <input id="streamToggle" type="checkbox" />
-          </label>
-          <label class="toggle-item" id="saveToggleLabel" for="saveToggle">
-            <span>Save to <code id="outputDirHint">outputs/</code></span>
-            <input id="saveToggle" type="checkbox" checked />
-          </label>
+      <div class="metrics-row" id="metricsBar"></div>
+      <div class="out-status" id="statusText">Ready.</div>
+
+      <div>
+        <div class="hist-toggle" id="histToggle" role="button" tabindex="0">
+          <span>Session History (<span id="historyCount">0</span> / 5)</span>
+          <span id="histArrow">▾</span>
         </div>
-
-        <div class="notice" id="oggStreamNotice">
-          Note: Native browser <code>&lt;audio&gt;</code> has limited support for chained OGG streams. Audio will be smoothly buffered for playback and download; switch to <strong>WAV</strong> for live sentence-by-sentence playback.
+        <div class="hist-list" id="historyList">
+          <div class="hist-empty">Generated clips appear here.</div>
         </div>
-
-        <div class="actions">
-          <button id="genBtn" type="button">Synthesize</button>
-          <a id="downloadLink" class="btn-link disabled" download="tts.wav">Download WAV</a>
-        </div>
-      </section>
-
-      <section class="section" style="margin-bottom: 0;">
-        <div class="section-head"><span class="section-title">Preview & Telemetry</span></div>
-        <audio id="audioPlayer" controls preload="none"></audio>
-        <div class="metrics" id="metricsBar"></div>
-        <div id="statusText" class="status">Ready.</div>
-      </section>
-    </div>
+      </div>
+    </section>
   </main>
 
+  <!-- Style Card Modal -->
   <dialog id="styleCardModal" class="modal">
     <div class="modal-head">
       <h2 id="styleCardTitle">Style Card</h2>
-      <button type="button" class="chip-btn" id="closeStyleCardBtn">Close</button>
+      <button type="button" class="ghost-btn" id="closeStyleCardBtn">Close</button>
+    </div>
+    <div class="modal-body"><pre id="styleCardContent">…</pre></div>
+    <div class="modal-foot">
+      <span class="msg-line" style="margin:0;" id="styleCardStatus"></span>
+      <button type="button" class="btn-primary-sm" id="copyStyleCardBtn">Copy Card</button>
+    </div>
+  </dialog>
+
+  <!-- Temporary Reference Audio Override Modal -->
+  <dialog id="refModal" class="modal">
+    <div class="modal-head">
+      <h2>Temporary Reference Audio Override</h2>
+      <button type="button" class="ghost-btn" id="closeRefModalBtn">Close</button>
     </div>
     <div class="modal-body">
-      <pre id="styleCardContent">Loading…</pre>
+      <div class="form-grid" style="margin-top:0;">
+        <div class="full">
+          <label class="f-lbl" for="overrideRefFile">Local reference audio (.wav / .mp3 / .ogg)</label>
+          <input id="overrideRefFile" class="f-input" type="file" accept=".wav,.mp3,.ogg,.flac,audio/*" />
+        </div>
+        <div class="full">
+          <label class="f-lbl" for="overridePromptText">Matching reference transcript</label>
+          <input id="overridePromptText" class="f-input" type="text" placeholder="Exact text spoken in the reference clip" />
+        </div>
+      </div>
+      <div class="msg-line" id="overrideRefStatus">Using YAML default reference (override does not modify disk config).</div>
     </div>
     <div class="modal-foot">
-      <span id="styleCardStatus" class="translate-status"></span>
-      <button type="button" class="chip-btn" id="copyStyleCardBtn" style="padding:6px 14px;font-size:12.5px;">Copy Style Card</button>
+      <button type="button" class="ghost-btn" id="clearOverrideRefBtn">Restore Default</button>
+      <button type="button" class="btn-primary-sm" id="doneRefModalBtn">Done</button>
     </div>
   </dialog>
 
   <script>
-    const LS_KEY = "gsv_multi_tts_translate_cfg_v1";
+    const IS_ZH = false;
+    const LS_API_KEY = "gsv_multi_tts_translate_cfg_v1";
+    const LS_THEME_KEY = "gsv_studio_theme_v1";
+
+    const connDot = document.getElementById("connDot");
     const healthText = document.getElementById("healthText");
+    const themeToggle = document.getElementById("themeToggle");
+    const themeIconMoon = document.getElementById("themeIconMoon");
+    const themeIconSun = document.getElementById("themeIconSun");
+
     const charSelect = document.getElementById("charSelect");
     const emotionSelect = document.getElementById("emotionSelect");
     const charDesc = document.getElementById("charDesc");
     const styleBadge = document.getElementById("styleBadge");
-    const styleCardModal = document.getElementById("styleCardModal");
-    const styleCardTitle = document.getElementById("styleCardTitle");
-    const styleCardContent = document.getElementById("styleCardContent");
-    const styleCardStatus = document.getElementById("styleCardStatus");
-    const closeStyleCardBtn = document.getElementById("closeStyleCardBtn");
-    const copyStyleCardBtn = document.getElementById("copyStyleCardBtn");
-    const overrideRefFile = document.getElementById("overrideRefFile");
-    const overridePromptText = document.getElementById("overridePromptText");
-    const clearOverrideRefBtn = document.getElementById("clearOverrideRefBtn");
-    const overrideRefStatus = document.getElementById("overrideRefStatus");
-    const outputDirHint = document.getElementById("outputDirHint");
+    const styleBadgeTxt = document.getElementById("styleBadgeTxt");
+    const openRefBtn = document.getElementById("openRefBtn");
+    const openRefTxt = document.getElementById("openRefTxt");
+
+    const heroCard = document.getElementById("heroCard");
+    const tabTarget = document.getElementById("tabTarget");
+    const tabAI = document.getElementById("tabAI");
+    const panelTarget = document.getElementById("panelTarget");
+    const panelAI = document.getElementById("panelAI");
+
+    const textInput = document.getElementById("textInput");
+    const fillSampleBtn = document.getElementById("fillSampleBtn");
+    const clearTextBtn = document.getElementById("clearTextBtn");
+    const textCharCount = document.getElementById("textCharCount");
 
     const zhInput = document.getElementById("zhInput");
-    const chkTranslate = document.getElementById("chkTranslate");
-    const chkPolish = document.getElementById("chkPolish");
-    const chkPolishLabel = document.getElementById("chkPolishLabel");
+    const pillTranslate = document.getElementById("pillTranslate");
+    const pillPolish = document.getElementById("pillPolish");
     const polishReasonTag = document.getElementById("polishReasonTag");
     const transBtn = document.getElementById("transBtn");
     const copyPromptBtn = document.getElementById("copyPromptBtn");
-    const fillSampleBtn = document.getElementById("fillSampleBtn");
+    const toggleApiBtn = document.getElementById("toggleApiBtn");
     const transStatus = document.getElementById("transStatus");
+    const apiDrawer = document.getElementById("apiDrawer");
     const presetBar = document.getElementById("presetBar");
     const clearApiBtn = document.getElementById("clearApiBtn");
     const apiBaseUrl = document.getElementById("apiBaseUrl");
@@ -1615,166 +2369,524 @@ HTML_PAGE = r"""<!DOCTYPE html>
     const fetchModelsBtn = document.getElementById("fetchModelsBtn");
     const modelSuggestions = document.getElementById("modelSuggestions");
 
-    const textInput = document.getElementById("textInput");
-    const formatSelect = document.getElementById("formatSelect");
-    const seedInput = document.getElementById("seedInput");
+    const segBtns = Array.from(document.querySelectorAll("#formatSegGroup .seg-btn"));
     const speedRange = document.getElementById("speedRange");
     const speedValue = document.getElementById("speedValue");
-    const speedResetBtn = document.getElementById("speedResetBtn");
-    const streamToggle = document.getElementById("streamToggle");
-    const saveToggle = document.getElementById("saveToggle");
-    const saveToggleLabel = document.getElementById("saveToggleLabel");
-    const oggStreamNotice = document.getElementById("oggStreamNotice");
+    const streamSwitch = document.getElementById("streamSwitch");
+    const toggleAdvBtn = document.getElementById("toggleAdvBtn");
+    const advSummaryTag = document.getElementById("advSummaryTag");
+    const advStrip = document.getElementById("advStrip");
+    const seedInput = document.getElementById("seedInput");
+    const saveSwitch = document.getElementById("saveSwitch");
+    const outputDirHint = document.getElementById("outputDirHint");
 
+    const oggStreamNotice = document.getElementById("oggStreamNotice");
     const genBtn = document.getElementById("genBtn");
-    const downloadLink = document.getElementById("downloadLink");
     const audioPlayer = document.getElementById("audioPlayer");
+    const playBtn = document.getElementById("playBtn");
+    const iconPlay = document.getElementById("iconPlay");
+    const iconPause = document.getElementById("iconPause");
+    const scrubTrack = document.getElementById("scrubTrack");
+    const scrubFill = document.getElementById("scrubFill");
+    const timeTxt = document.getElementById("timeTxt");
+    const downloadLink = document.getElementById("downloadLink");
+    const dlTxt = document.getElementById("dlTxt");
     const metricsBar = document.getElementById("metricsBar");
     const statusText = document.getElementById("statusText");
 
+    const histToggle = document.getElementById("histToggle");
+    const histArrow = document.getElementById("histArrow");
+    const historyCount = document.getElementById("historyCount");
+    const historyList = document.getElementById("historyList");
+
+    const styleCardModal = document.getElementById("styleCardModal");
+    const styleCardTitle = document.getElementById("styleCardTitle");
+    const styleCardContent = document.getElementById("styleCardContent");
+    const styleCardStatus = document.getElementById("styleCardStatus");
+    const closeStyleCardBtn = document.getElementById("closeStyleCardBtn");
+    const copyStyleCardBtn = document.getElementById("copyStyleCardBtn");
+
+    const refModal = document.getElementById("refModal");
+    const closeRefModalBtn = document.getElementById("closeRefModalBtn");
+    const doneRefModalBtn = document.getElementById("doneRefModalBtn");
+    const overrideRefFile = document.getElementById("overrideRefFile");
+    const overridePromptText = document.getElementById("overridePromptText");
+    const clearOverrideRefBtn = document.getElementById("clearOverrideRefBtn");
+    const overrideRefStatus = document.getElementById("overrideRefStatus");
+
     let charactersMap = {};
+    let selectedFormat = "wav";
+    let isStreaming = false;
+    let isSaveFile = true;
+    let doTranslate = true;
+    let doPolish = true;
     let currentBlobUrl = null;
     let activeAudioCtx = null;
     let overrideAudioB64 = "";
     let overrideAudioName = "";
     let loadedStyleCardText = "";
+    const auditionHistory = [];
 
-    function setStatus(msg, cls = "") { statusText.textContent = msg; statusText.className = "status" + (cls ? " " + cls : ""); }
-    function setTransStatus(msg, cls = "") { transStatus.textContent = msg; transStatus.className = "translate-status" + (cls ? " " + cls : ""); }
+    // Theme (default: light, persisted to localStorage)
+    function applyTheme(theme) {
+      const mode = theme === "dark" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", mode);
+      themeIconMoon.style.display = mode === "light" ? "block" : "none";
+      themeIconSun.style.display = mode === "dark" ? "block" : "none";
+      try { localStorage.setItem(LS_THEME_KEY, mode); } catch (_) {}
+    }
+    try { applyTheme(localStorage.getItem(LS_THEME_KEY) || "light"); } catch (_) { applyTheme("light"); }
+    themeToggle.addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+
+    // Tabs
+    function activateTab(which) {
+      const showTarget = which === "target";
+      tabTarget.classList.toggle("is-active", showTarget);
+      tabTarget.setAttribute("aria-selected", String(showTarget));
+      panelTarget.classList.toggle("is-active", showTarget);
+      tabAI.classList.toggle("is-active", !showTarget);
+      tabAI.setAttribute("aria-selected", String(!showTarget));
+      panelAI.classList.toggle("is-active", !showTarget);
+    }
+    tabTarget.addEventListener("click", () => activateTab("target"));
+    tabAI.addEventListener("click", () => activateTab("ai"));
+
+    function flashHero() {
+      heroCard.classList.remove("flash-ok");
+      void heroCard.offsetWidth;
+      heroCard.classList.add("flash-ok");
+    }
+
+    function updateCharCount() {
+      const len = textInput.value.trim().length;
+      textCharCount.textContent = len + (IS_ZH ? " 字" : " chars");
+    }
+    textInput.addEventListener("input", updateCharCount);
+    clearTextBtn.addEventListener("click", () => { textInput.value = ""; updateCharCount(); textInput.focus(); });
+
+    function setStatus(msg, cls) {
+      statusText.textContent = msg;
+      statusText.className = "out-status" + (cls ? " " + cls : "");
+    }
+    function setTransStatus(msg, cls) {
+      transStatus.textContent = msg;
+      transStatus.className = "msg-line" + (cls ? " " + cls : "");
+    }
     function setMetrics(items) {
       metricsBar.innerHTML = "";
-      for (const [k, v] of items) {
+      for (const pair of items) {
         const chip = document.createElement("span");
-        chip.className = "metric-chip";
-        chip.innerHTML = `${k}: <strong>${v}</strong>`;
+        chip.className = "m-chip";
+        const strong = document.createElement("strong");
+        strong.textContent = pair[1];
+        chip.appendChild(document.createTextNode(pair[0] + " "));
+        chip.appendChild(strong);
         metricsBar.appendChild(chip);
       }
     }
-    function syncControlState() {
-      const fmt = formatSelect.value, isStream = streamToggle.checked;
-      saveToggle.disabled = isStream;
-      saveToggleLabel.classList.toggle("disabled", isStream);
-      genBtn.textContent = isStream ? "Stream Synthesize" : "Synthesize";
-      downloadLink.textContent = `Download ${fmt.toUpperCase()}`;
-      oggStreamNotice.classList.toggle("show", isStream && fmt === "ogg");
+
+    // Format, Speed, Switches & Advanced strip
+    function syncParamsUI() {
+      segBtns.forEach((b) => b.classList.toggle("is-selected", b.dataset.fmt === selectedFormat));
+      streamSwitch.setAttribute("aria-checked", String(isStreaming));
+      saveSwitch.setAttribute("aria-checked", String(isSaveFile));
+      saveSwitch.disabled = isStreaming;
+      dlTxt.textContent = selectedFormat.toUpperCase();
+      oggStreamNotice.classList.toggle("show", isStreaming && selectedFormat === "ogg");
+      if (!genBtn.classList.contains("is-busy")) {
+        genBtn.textContent = isStreaming
+          ? (IS_ZH ? "流式生成语音" : "Stream Synthesize")
+          : (IS_ZH ? "生成语音" : "Synthesize");
+      }
+      const sVal = seedInput.value.trim();
+      const seedTxt = sVal ? ("#" + sVal) : (IS_ZH ? "随机种子" : "Random");
+      const saveTxt = isStreaming ? (IS_ZH ? "流式直出" : "Stream") : (isSaveFile ? (IS_ZH ? "保存" : "Save") : (IS_ZH ? "不落盘" : "No save"));
+      advSummaryTag.textContent = seedTxt + " · " + saveTxt;
     }
 
-    speedRange.addEventListener("input", () => { speedValue.textContent = `${Number(speedRange.value).toFixed(2)}x`; });
-    speedResetBtn.addEventListener("click", () => { speedRange.value = "1.0"; speedValue.textContent = "1.00x"; });
-    formatSelect.addEventListener("change", syncControlState);
-    streamToggle.addEventListener("change", syncControlState);
+    segBtns.forEach((b) => b.addEventListener("click", () => { selectedFormat = b.dataset.fmt; syncParamsUI(); }));
+    speedRange.addEventListener("input", () => { speedValue.textContent = Number(speedRange.value).toFixed(2) + "x"; });
+    speedValue.addEventListener("click", () => { speedRange.value = "1.0"; speedValue.textContent = "1.00x"; });
+    streamSwitch.addEventListener("click", () => { isStreaming = !isStreaming; syncParamsUI(); });
+    saveSwitch.addEventListener("click", () => { if (!isStreaming) { isSaveFile = !isSaveFile; syncParamsUI(); } });
+    seedInput.addEventListener("input", syncParamsUI);
+    toggleAdvBtn.addEventListener("click", () => advStrip.classList.toggle("open"));
+    toggleApiBtn.addEventListener("click", () => apiDrawer.classList.toggle("open"));
 
-    function saveApiCfg() { try { localStorage.setItem(LS_KEY, JSON.stringify({ base_url: apiBaseUrl.value.trim(), api_key: apiKey.value, model: apiModel.value.trim() })); } catch (_) {} }
-    function loadApiCfg() { try { const cfg = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); if (cfg.base_url) apiBaseUrl.value = cfg.base_url; if (cfg.api_key) apiKey.value = cfg.api_key; if (cfg.model) apiModel.value = cfg.model; } catch (_) {} }
-    [apiBaseUrl, apiKey, apiModel].forEach((el) => { el.addEventListener("input", saveApiCfg); el.addEventListener("change", saveApiCfg); });
-    clearApiBtn.addEventListener("click", () => { apiBaseUrl.value = ""; apiKey.value = ""; apiModel.value = ""; try { localStorage.removeItem(LS_KEY); } catch (_) {} setTransStatus("Cleared local API settings."); });
+    // Custom Minimal Audio Player
+    function fmtTime(sec) {
+      if (!isFinite(sec) || sec < 0) return "0:00";
+      const s = Math.floor(sec);
+      return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    }
+    function syncPlayIcons() {
+      const paused = audioPlayer.paused;
+      iconPlay.style.display = paused ? "block" : "none";
+      iconPause.style.display = paused ? "none" : "block";
+    }
+    playBtn.addEventListener("click", () => {
+      if (!audioPlayer.src) return;
+      if (audioPlayer.paused) audioPlayer.play().catch(() => {});
+      else audioPlayer.pause();
+    });
+    audioPlayer.addEventListener("play", syncPlayIcons);
+    audioPlayer.addEventListener("pause", syncPlayIcons);
+    audioPlayer.addEventListener("ended", syncPlayIcons);
+    audioPlayer.addEventListener("loadedmetadata", () => {
+      playBtn.disabled = false;
+      timeTxt.textContent = fmtTime(audioPlayer.currentTime) + " / " + fmtTime(audioPlayer.duration);
+    });
+    audioPlayer.addEventListener("timeupdate", () => {
+      const dur = audioPlayer.duration || 0;
+      const pct = dur > 0 ? Math.min(100, (audioPlayer.currentTime / dur) * 100) : 0;
+      scrubFill.style.width = pct + "%";
+      timeTxt.textContent = fmtTime(audioPlayer.currentTime) + " / " + fmtTime(dur);
+    });
+    function seekAt(clientX) {
+      const dur = audioPlayer.duration;
+      if (!dur || !isFinite(dur)) return;
+      const rect = scrubTrack.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      audioPlayer.currentTime = ratio * dur;
+    }
+    let draggingScrub = false;
+    scrubTrack.addEventListener("pointerdown", (e) => { draggingScrub = true; seekAt(e.clientX); });
+    window.addEventListener("pointermove", (e) => { if (draggingScrub) seekAt(e.clientX); });
+    window.addEventListener("pointerup", () => { draggingScrub = false; });
 
-    async function refreshHealth() {
+    function loadIntoPlayer(url, filename) {
+      audioPlayer.src = url;
+      playBtn.disabled = false;
+      scrubFill.style.width = "0%";
+      downloadLink.href = url;
+      downloadLink.download = filename;
+      downloadLink.classList.remove("disabled");
+    }
+
+    // History drawer
+    histToggle.addEventListener("click", () => {
+      const open = historyList.classList.toggle("open");
+      histArrow.textContent = open ? "▴" : "▾";
+    });
+    function renderHistory() {
+      historyCount.textContent = String(auditionHistory.length);
+      historyList.innerHTML = "";
+      if (!auditionHistory.length) {
+        const empty = document.createElement("div");
+        empty.className = "hist-empty";
+        empty.textContent = IS_ZH ? "生成后的音频将暂存于此。" : "Generated clips appear here.";
+        historyList.appendChild(empty);
+        return;
+      }
+      auditionHistory.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = "hist-row";
+        const meta = document.createElement("div");
+        meta.className = "hist-meta";
+        const t1 = document.createElement("div");
+        t1.className = "hist-text";
+        t1.textContent = item.previewText;
+        const t2 = document.createElement("div");
+        t2.className = "hist-sub";
+        t2.textContent = item.charId + ":" + item.emotion + " · " + item.fmt.toUpperCase() + " · " + item.dur + " · " + item.time;
+        meta.appendChild(t1);
+        meta.appendChild(t2);
+
+        const acts = document.createElement("div");
+        acts.className = "hist-actions";
+        const pBtn = document.createElement("button");
+        pBtn.type = "button";
+        pBtn.className = "ghost-btn";
+        pBtn.style.padding = "4px 8px";
+        pBtn.textContent = IS_ZH ? "播放" : "Play";
+        pBtn.addEventListener("click", () => {
+          loadIntoPlayer(item.url, item.filename);
+          audioPlayer.play().catch(() => {});
+          setStatus((IS_ZH ? "回放：" : "Replaying: ") + item.filename, "ok");
+        });
+        const dBtn = document.createElement("button");
+        dBtn.type = "button";
+        dBtn.className = "text-btn";
+        dBtn.textContent = IS_ZH ? "删除" : "Del";
+        dBtn.addEventListener("click", () => {
+          const removed = auditionHistory.splice(idx, 1)[0];
+          if (removed && removed.url && removed.url !== currentBlobUrl) URL.revokeObjectURL(removed.url);
+          renderHistory();
+        });
+        acts.appendChild(pBtn);
+        acts.appendChild(dBtn);
+        row.appendChild(meta);
+        row.appendChild(acts);
+        historyList.appendChild(row);
+      });
+    }
+    function pushHistory(entry) {
+      auditionHistory.unshift(entry);
+      while (auditionHistory.length > 5) {
+        const old = auditionHistory.pop();
+        if (old && old.url && old.url !== currentBlobUrl) URL.revokeObjectURL(old.url);
+      }
+      renderHistory();
+    }
+
+    // API settings (localStorage)
+    function saveApiCfg() {
       try {
-        const res = await fetch("/health"); if (!res.ok) return;
-        const h = await res.json();
-        healthText.textContent = `Ready · ${h.active_character || "-"}${h.vram_alloc_mib != null ? " · " + h.vram_alloc_mib + " MiB" : ""}`;
-      } catch (_) { healthText.textContent = "Offline"; }
+        localStorage.setItem(LS_API_KEY, JSON.stringify({
+          base_url: apiBaseUrl.value.trim(),
+          api_key: apiKey.value,
+          model: apiModel.value.trim(),
+        }));
+      } catch (_) {}
     }
+    function loadApiCfg() {
+      try {
+        const cfg = JSON.parse(localStorage.getItem(LS_API_KEY) || "{}");
+        if (cfg.base_url) apiBaseUrl.value = cfg.base_url;
+        if (cfg.api_key) apiKey.value = cfg.api_key;
+        if (cfg.model) apiModel.value = cfg.model;
+      } catch (_) {}
+    }
+    [apiBaseUrl, apiKey, apiModel].forEach((el) => {
+      el.addEventListener("input", saveApiCfg);
+      el.addEventListener("change", saveApiCfg);
+    });
+    clearApiBtn.addEventListener("click", () => {
+      apiBaseUrl.value = ""; apiKey.value = ""; apiModel.value = "";
+      try { localStorage.removeItem(LS_API_KEY); } catch (_) {}
+      setTransStatus(IS_ZH ? "已清空本地翻译 API 设置。" : "Cleared local API settings.");
+    });
 
-    async function refreshModels(silent = false) {
-      const base = apiBaseUrl.value.trim(); if (!base) return;
+    async function refreshModels(silent) {
+      const base = apiBaseUrl.value.trim();
+      if (!base) { if (!silent) setTransStatus(IS_ZH ? "请先填写 Base URL。" : "Enter Base URL first.", "err"); return; }
       fetchModelsBtn.disabled = true;
       try {
         const headers = apiKey.value.trim() ? { "X-API-Key": apiKey.value.trim() } : {};
-        const res = await fetch(`/translate/models?base_url=${encodeURIComponent(base)}`, { headers });
-        const data = await res.json(); if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        const res = await fetch("/translate/models?base_url=" + encodeURIComponent(base), { headers });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || ("HTTP " + res.status));
+        const models = data.models || [];
         modelSuggestions.innerHTML = "";
-        for (const m of (data.models || [])) { const o = document.createElement("option"); o.value = m; modelSuggestions.appendChild(o); }
-        if (!apiModel.value.trim() && (data.models || []).length) { apiModel.value = data.models[0]; saveApiCfg(); }
-        if (!silent) setTransStatus(`Fetched ${(data.models || []).length} models.`, "ok");
-      } catch (err) { if (!silent) setTransStatus(`Fetch failed: ${err.message}`, "err"); }
-      finally { fetchModelsBtn.disabled = false; }
+        for (const m of models) {
+          const opt = document.createElement("option");
+          opt.value = m;
+          modelSuggestions.appendChild(opt);
+        }
+        if (!apiModel.value.trim() && models.length) { apiModel.value = models[0]; saveApiCfg(); }
+        if (!silent) setTransStatus(IS_ZH ? ("已拉取 " + models.length + " 个模型。") : ("Fetched " + models.length + " models."), "ok");
+      } catch (err) {
+        if (!silent) setTransStatus((IS_ZH ? "拉取失败：" : "Fetch failed: ") + err.message, "err");
+      } finally { fetchModelsBtn.disabled = false; }
     }
     fetchModelsBtn.addEventListener("click", () => refreshModels(false));
 
     async function loadTranslateDefaults() {
       loadApiCfg();
       try {
-        const data = await (await fetch("/translate/defaults")).json();
+        const res = await fetch("/translate/defaults");
+        if (!res.ok) return;
+        const data = await res.json();
         for (const p of (data.presets || [])) {
           const btn = document.createElement("button");
-          btn.type = "button"; btn.className = "chip-btn"; btn.textContent = p.label;
-          btn.addEventListener("click", () => { apiBaseUrl.value = p.base_url || ""; apiKey.value = ""; if (p.model) apiModel.value = p.model; saveApiCfg(); refreshModels(true); });
+          btn.type = "button";
+          btn.className = "ghost-btn";
+          btn.style.padding = "4px 10px";
+          btn.textContent = p.label;
+          btn.addEventListener("click", () => {
+            apiBaseUrl.value = p.base_url || "";
+            apiKey.value = "";
+            if (p.model) apiModel.value = p.model;
+            saveApiCfg();
+            setTransStatus((IS_ZH ? "已填入预设：" : "Preset: ") + p.label, "ok");
+            refreshModels(true);
+          });
           presetBar.insertBefore(btn, clearApiBtn);
         }
       } catch (_) {}
     }
 
-    async function loadEmotionsFor(cid) {
-      const data = await (await fetch(`/emotions?character=${encodeURIComponent(cid)}`)).json();
+    // Translate / Polish independent toggle pills
+    function syncTranslatePills() {
+      const hasCard = Boolean((charactersMap[charSelect.value] || {}).style_card_loaded);
+      if (!hasCard) doPolish = false;
+      pillPolish.classList.toggle("disabled", !hasCard);
+      pillPolish.disabled = !hasCard;
+      polishReasonTag.style.display = hasCard ? "none" : "inline";
+
+      pillTranslate.classList.toggle("is-checked", doTranslate);
+      pillTranslate.setAttribute("aria-pressed", String(doTranslate));
+      pillPolish.classList.toggle("is-checked", doPolish && hasCard);
+      pillPolish.setAttribute("aria-pressed", String(doPolish && hasCard));
+
+      const t = doTranslate, p = doPolish && hasCard;
+      if (t && p) {
+        transBtn.textContent = IS_ZH ? "翻译并填入台词" : "Translate, Polish & Fill";
+        transBtn.disabled = false; copyPromptBtn.disabled = false;
+      } else if (t) {
+        transBtn.textContent = IS_ZH ? "仅翻译并填入" : "Translate & Fill";
+        transBtn.disabled = false; copyPromptBtn.disabled = false;
+      } else if (p) {
+        transBtn.textContent = IS_ZH ? "仅精修并填入" : "Polish & Fill";
+        transBtn.disabled = false; copyPromptBtn.disabled = false;
+      } else {
+        transBtn.textContent = IS_ZH ? "请至少选择一项" : "Select an option";
+        transBtn.disabled = true; copyPromptBtn.disabled = true;
+        setTransStatus(IS_ZH ? "请至少开启「翻译为日语」或「文风精修」。" : "Enable Translate or Style-Card Polish.", "err");
+      }
+    }
+    pillTranslate.addEventListener("click", () => { doTranslate = !doTranslate; syncTranslatePills(); });
+    pillPolish.addEventListener("click", () => { if (!pillPolish.disabled) { doPolish = !doPolish; syncTranslatePills(); } });
+
+    async function copyTextFallback(str) {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(str); return; }
+      const ta = document.createElement("textarea");
+      ta.value = str; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta);
+    }
+
+    copyPromptBtn.addEventListener("click", async () => {
+      const src = zhInput.value.trim();
+      if (!src) { setTransStatus(IS_ZH ? "请先输入中文台词或日语草稿。" : "Enter source text first.", "err"); return; }
+      copyPromptBtn.disabled = true;
+      try {
+        const res = await fetch("/translate/prompt", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ character: charSelect.value, zh_text: src, emotion: emotionSelect.value, do_translate: doTranslate, do_polish: doPolish }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || ("HTTP " + res.status));
+        await copyTextFallback(data.prompt || "");
+        setTransStatus(IS_ZH ? "已复制配音 Prompt，可直接粘贴给任意对话大模型。" : "Copied prompt for any chat LLM.", "ok");
+      } catch (err) {
+        setTransStatus((IS_ZH ? "复制失败：" : "Copy failed: ") + err.message, "err");
+      } finally { syncTranslatePills(); }
+    });
+
+    transBtn.addEventListener("click", async () => {
+      const src = zhInput.value.trim();
+      if (!src) { setTransStatus(IS_ZH ? "请先输入中文台词或日语草稿。" : "Enter source text first.", "err"); return; }
+      const payload = { character: charSelect.value, zh_text: src, emotion: emotionSelect.value, do_translate: doTranslate, do_polish: doPolish };
+      if (apiBaseUrl.value.trim()) payload.base_url = apiBaseUrl.value.trim();
+      if (apiKey.value.trim()) payload.api_key = apiKey.value.trim();
+      if (apiModel.value.trim()) payload.model = apiModel.value.trim();
+      transBtn.disabled = true;
+      setTransStatus(IS_ZH ? "正在处理……" : "Processing…");
+      try {
+        const res = await fetch("/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = await res.json();
+        if (!res.ok) { if (res.status === 400) apiDrawer.classList.add("open"); throw new Error(data.detail || ("HTTP " + res.status)); }
+        textInput.value = data.ja_text || "";
+        updateCharCount();
+        activateTab("target");
+        flashHero();
+        setTransStatus((IS_ZH ? "已填入日文台词（" : "Synced to Target Script (") + data.elapsed_s + "s)", "ok");
+      } catch (err) {
+        setTransStatus((IS_ZH ? "处理失败：" : "Failed: ") + err.message, "err");
+      } finally { syncTranslatePills(); }
+    });
+
+    // Health, Characters, Emotions
+    async function refreshHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error("bad status");
+        const h = await res.json();
+        connDot.classList.remove("off");
+        const vram = h.vram_alloc_mib != null ? (" · " + h.vram_alloc_mib + " MiB") : "";
+        healthText.textContent = (IS_ZH ? "已就绪 · " : "Ready · ") + (h.active_character || "-") + vram;
+      } catch (_) {
+        connDot.classList.add("off");
+        healthText.textContent = IS_ZH ? "未连接" : "Offline";
+      }
+    }
+
+    async function loadEmotionsFor(charId) {
+      const res = await fetch("/emotions?character=" + encodeURIComponent(charId));
+      if (!res.ok) return;
+      const data = await res.json();
       emotionSelect.innerHTML = "";
-      for (const p of (data.presets || [])) { const o = document.createElement("option"); o.value = p.name; o.textContent = p.label || p.name; emotionSelect.appendChild(o); }
+      for (const p of (data.presets || [])) {
+        const opt = document.createElement("option");
+        opt.value = p.name;
+        opt.textContent = p.label || p.name;
+        emotionSelect.appendChild(opt);
+      }
       if (data.default_emotion) emotionSelect.value = data.default_emotion;
     }
 
-    function updateTranslateModeUI() {
-      const hasCard = Boolean((charactersMap[charSelect.value] || {}).style_card_loaded);
-      chkPolish.disabled = !hasCard;
-      chkPolishLabel.style.opacity = hasCard ? "1" : "0.55";
-      chkPolishLabel.style.cursor = hasCard ? "pointer" : "not-allowed";
-      polishReasonTag.style.display = hasCard ? "none" : "inline-flex";
-      if (!hasCard) chkPolish.checked = false;
-
-      const t = chkTranslate.checked;
-      const p = chkPolish.checked && hasCard;
-      if (t && p) {
-        transBtn.textContent = "Translate & Polish";
-        transBtn.disabled = false;
-        copyPromptBtn.disabled = false;
-      } else if (t) {
-        transBtn.textContent = "Translate Only";
-        transBtn.disabled = false;
-        copyPromptBtn.disabled = false;
-      } else if (p) {
-        transBtn.textContent = "Polish Only";
-        transBtn.disabled = false;
-        copyPromptBtn.disabled = false;
-      } else {
-        transBtn.textContent = "Select an option";
-        transBtn.disabled = true;
-        copyPromptBtn.disabled = true;
-        setTransStatus("Select at least one of Translate or Style-Card Polish.", "err");
-      }
-    }
-    chkTranslate.addEventListener("change", updateTranslateModeUI);
-    chkPolish.addEventListener("change", updateTranslateModeUI);
-
-    async function onCharacterChanged() {
-      const c = charactersMap[charSelect.value]; if (!c) return;
-      charDesc.textContent = c.description || c.id;
+    async function onCharacterChanged(fillDefault) {
+      const cid = charSelect.value;
+      const c = charactersMap[cid];
+      if (!c) return;
+      charDesc.textContent = c.description || cid;
       const hasCard = Boolean(c.style_card_loaded);
       styleBadge.disabled = !hasCard;
-      styleBadge.classList.toggle("ok", hasCard);
-      styleBadge.textContent = hasCard ? "Style card loaded (view)" : "No style card";
-      outputDirHint.textContent = c.output_dir || `outputs/${c.id}_tts/`;
-      zhInput.placeholder = c.zh_placeholder || "Enter source text or a Japanese draft…";
-      chkPolish.checked = hasCard;
-      updateTranslateModeUI();
-      if (c.default_text) textInput.value = c.default_text;
-      await loadEmotionsFor(c.id);
+      styleBadgeTxt.textContent = hasCard ? (IS_ZH ? "文风卡" : "Style card") : (IS_ZH ? "无文风卡" : "No card");
+      outputDirHint.textContent = c.output_dir || ("outputs/" + cid + "_tts/");
+      doPolish = hasCard;
+      syncTranslatePills();
+      if (fillDefault && c.default_text) {
+        textInput.value = c.default_text;
+        updateCharCount();
+      }
+      await loadEmotionsFor(cid);
     }
 
+    async function loadCharacters() {
+      try {
+        const res = await fetch("/characters");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        charactersMap = {};
+        charSelect.innerHTML = "";
+        for (const c of (data.characters || [])) {
+          charactersMap[c.id] = c;
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          opt.textContent = c.weights_ok ? c.display_name : (c.display_name + (IS_ZH ? "（缺权重）" : " (no weights)"));
+          opt.disabled = !c.weights_ok;
+          charSelect.appendChild(opt);
+        }
+        if (data.default_character && charactersMap[data.default_character]) {
+          charSelect.value = data.default_character;
+        }
+        await onCharacterChanged(true);
+      } catch (err) {
+        charDesc.textContent = (IS_ZH ? "加载角色失败：" : "Failed to load: ") + err.message;
+      }
+    }
+    charSelect.addEventListener("change", () => onCharacterChanged(true));
+
+    fillSampleBtn.addEventListener("click", () => {
+      const c = charactersMap[charSelect.value];
+      textInput.value = (c && c.default_text) ? c.default_text : "……こんにちは。今日はいい天気ですね。少し休憩しませんか？";
+      updateCharCount();
+      flashHero();
+    });
+
+    // Style Card Modal
     styleBadge.addEventListener("click", async () => {
       if (styleBadge.disabled) return;
       const cid = charSelect.value;
-      styleCardTitle.textContent = `Style Card · ${(charactersMap[cid] || {}).display_name || cid}`;
-      styleCardContent.textContent = "Loading…";
+      styleCardTitle.textContent = (IS_ZH ? "文风卡 · " : "Style Card · ") + ((charactersMap[cid] || {}).display_name || cid);
+      styleCardContent.textContent = IS_ZH ? "加载中……" : "Loading…";
       styleCardStatus.textContent = "";
       loadedStyleCardText = "";
       styleCardModal.showModal();
       try {
-        const res = await fetch(`/style-card?character=${encodeURIComponent(cid)}`);
+        const res = await fetch("/style-card?character=" + encodeURIComponent(cid));
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(data.detail || ("HTTP " + res.status));
         loadedStyleCardText = data.content || "";
-        styleCardContent.textContent = loadedStyleCardText || "(empty style card)";
-      } catch (err) { styleCardContent.textContent = `Failed to load: ${err.message}`; }
+        styleCardContent.textContent = loadedStyleCardText || (IS_ZH ? "（内容为空）" : "(empty)");
+      } catch (err) {
+        styleCardContent.textContent = (IS_ZH ? "加载失败：" : "Failed: ") + err.message;
+      }
     });
     closeStyleCardBtn.addEventListener("click", () => styleCardModal.close());
     styleCardModal.addEventListener("click", (e) => { if (e.target === styleCardModal) styleCardModal.close(); });
@@ -1782,104 +2894,58 @@ HTML_PAGE = r"""<!DOCTYPE html>
       if (!loadedStyleCardText) return;
       try {
         await copyTextFallback(loadedStyleCardText);
-        styleCardStatus.textContent = "Style card copied.";
-        styleCardStatus.className = "translate-status ok";
-      } catch (err) { styleCardStatus.textContent = `Copy failed: ${err.message}`; styleCardStatus.className = "translate-status err"; }
+        styleCardStatus.textContent = IS_ZH ? "已复制。" : "Copied.";
+        styleCardStatus.className = "msg-line ok";
+      } catch (err) {
+        styleCardStatus.textContent = err.message;
+        styleCardStatus.className = "msg-line err";
+      }
     });
+
+    // Temp Reference Override Modal
+    openRefBtn.addEventListener("click", () => refModal.showModal());
+    closeRefModalBtn.addEventListener("click", () => refModal.close());
+    doneRefModalBtn.addEventListener("click", () => refModal.close());
+    refModal.addEventListener("click", (e) => { if (e.target === refModal) refModal.close(); });
 
     overrideRefFile.addEventListener("change", () => {
       const f = overrideRefFile.files && overrideRefFile.files[0];
-      if (!f) { overrideAudioB64 = ""; overrideAudioName = ""; overrideRefStatus.textContent = "Using YAML default emotion reference audio."; overrideRefStatus.className = "translate-status"; return; }
+      if (!f) {
+        overrideAudioB64 = ""; overrideAudioName = "";
+        openRefBtn.classList.remove("active-dot");
+        openRefTxt.textContent = IS_ZH ? "临时参考音频" : "Temp Ref";
+        overrideRefStatus.textContent = IS_ZH ? "当前使用 YAML 默认参考。" : "Using YAML default reference.";
+        overrideRefStatus.className = "msg-line";
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () => {
         overrideAudioB64 = String(reader.result || "");
         overrideAudioName = f.name || "override.wav";
-        overrideRefStatus.textContent = `Override loaded: ${overrideAudioName} (enter matching transcript)`;
-        overrideRefStatus.className = "translate-status ok";
+        openRefBtn.classList.add("active-dot");
+        openRefTxt.textContent = IS_ZH ? "已覆盖参考" : "Ref Override";
+        overrideRefStatus.textContent = (IS_ZH ? "已加载：" : "Loaded: ") + overrideAudioName;
+        overrideRefStatus.className = "msg-line ok";
       };
-      reader.onerror = () => { overrideAudioB64 = ""; overrideAudioName = ""; overrideRefStatus.textContent = "Failed to read file."; overrideRefStatus.className = "translate-status err"; };
+      reader.onerror = () => {
+        overrideAudioB64 = ""; overrideAudioName = "";
+        overrideRefStatus.textContent = IS_ZH ? "读取文件失败。" : "Failed to read file.";
+        overrideRefStatus.className = "msg-line err";
+      };
       reader.readAsDataURL(f);
     });
     clearOverrideRefBtn.addEventListener("click", () => {
-      overrideRefFile.value = ""; overridePromptText.value = ""; overrideAudioB64 = ""; overrideAudioName = "";
-      overrideRefStatus.textContent = "Override cleared. Using YAML default reference.";
-      overrideRefStatus.className = "translate-status";
+      overrideRefFile.value = "";
+      overridePromptText.value = "";
+      overrideAudioB64 = "";
+      overrideAudioName = "";
+      openRefBtn.classList.remove("active-dot");
+      openRefTxt.textContent = IS_ZH ? "临时参考音频" : "Temp Ref";
+      overrideRefStatus.textContent = IS_ZH ? "已恢复默认 YAML 参考。" : "Restored default YAML reference.";
+      overrideRefStatus.className = "msg-line";
     });
 
-    async function loadCharacters() {
-      const data = await (await fetch("/characters")).json();
-      charactersMap = {}; charSelect.innerHTML = "";
-      for (const c of (data.characters || [])) {
-        charactersMap[c.id] = c;
-        const o = document.createElement("option");
-        o.value = c.id; o.textContent = c.weights_ok ? c.display_name : `${c.display_name} (weights missing)`;
-        o.disabled = !c.weights_ok; charSelect.appendChild(o);
-      }
-      if (data.default_character && charactersMap[data.default_character]) charSelect.value = data.default_character;
-      await onCharacterChanged();
-    }
-    charSelect.addEventListener("change", onCharacterChanged);
-
-    fillSampleBtn.addEventListener("click", () => {
-      const c = charactersMap[charSelect.value];
-      textInput.value = (c && c.default_text) ? c.default_text : "……こんにちは。今日はいい天気ですね。少し休憩しませんか？";
-      setStatus("Sample line filled. Click Synthesize to preview.", "ok");
-    });
-
-    async function copyTextFallback(str) {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(str);
-        return;
-      }
-      const ta = document.createElement("textarea");
-      ta.value = str;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-
-    copyPromptBtn.addEventListener("click", async () => {
-      const src = zhInput.value.trim(); if (!src) { setTransStatus("Enter source text or a Japanese draft first.", "err"); return; }
-      copyPromptBtn.disabled = true;
-      try {
-        const res = await fetch("/translate/prompt", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            character: charSelect.value, zh_text: src, emotion: emotionSelect.value,
-            do_translate: chkTranslate.checked, do_polish: chkPolish.checked,
-          }),
-        });
-        const data = await res.json(); if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        await copyTextFallback(data.prompt || "");
-        const modeMap = { translate_only: "Translate Only", polish_only: "Polish Only", translate_and_polish: "Translate & Polish" };
-        setTransStatus(`Copied ${modeMap[data.mode] || data.mode} prompt (${data.emotion}).`, "ok");
-      } catch (err) { setTransStatus(`Copy failed: ${err.message}`, "err"); }
-      finally { updateTranslateModeUI(); }
-    });
-
-    transBtn.addEventListener("click", async () => {
-      const zh = zhInput.value.trim(); if (!zh) { setTransStatus("Enter source text or a Japanese draft first.", "err"); return; }
-      const payload = {
-        character: charSelect.value, zh_text: zh, emotion: emotionSelect.value,
-        do_translate: chkTranslate.checked, do_polish: chkPolish.checked,
-      };
-      if (apiBaseUrl.value.trim()) payload.base_url = apiBaseUrl.value.trim();
-      if (apiKey.value.trim()) payload.api_key = apiKey.value.trim();
-      if (apiModel.value.trim()) payload.model = apiModel.value.trim();
-      transBtn.disabled = true; setTransStatus("Processing…");
-      try {
-        const res = await fetch("/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-        const data = await res.json(); if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        textInput.value = data.ja_text || "";
-        const modeMap = { translate_only: "Translate Only", polish_only: "Polish Only", translate_and_polish: "Translate & Polish" };
-        setTransStatus(`${modeMap[data.mode] || data.mode} done · ${data.emotion} · ${data.model} · ${data.elapsed_s}s`, "ok");
-      } catch (err) { setTransStatus(`Failed: ${err.message}`, "err"); }
-      finally { updateTranslateModeUI(); }
-    });
-
+    // Streaming WAV Helpers
     function finalizeWavHeader(rawBytes) {
       const buf = rawBytes.slice(0);
       if (buf.length < 44) return buf;
@@ -1891,18 +2957,19 @@ HTML_PAGE = r"""<!DOCTYPE html>
     function concatUint8(chunks) {
       const total = chunks.reduce((acc, c) => acc + c.length, 0);
       const out = new Uint8Array(total);
-      let offset = 0; for (const c of chunks) { out.set(c, offset); offset += c.length; }
+      let offset = 0;
+      for (const c of chunks) { out.set(c, offset); offset += c.length; }
       return out;
     }
+    function fmtNow() { return new Date().toTimeString().slice(0, 8); }
 
-    async function handleStreamResponse(res, fmt, charId, emotion, tStart) {
+    async function handleStreamResponse(res, fmt, charId, emotion, previewText, tStart) {
       const chunkCount = res.headers.get("X-Chunk-Count") || "?";
       const sampleRate = Number(res.headers.get("X-Sample-Rate") || "48000");
       const reader = res.body.getReader();
       const rawChunks = [];
       let totalBytes = 0, ttfa = null, playCtx = null, nextTime = 0, headerConsumed = false;
       let pcmRemainder = new Uint8Array(0), totalPcmSamples = 0;
-
       if (fmt === "wav") {
         try {
           if (activeAudioCtx) activeAudioCtx.close().catch(() => {});
@@ -1910,19 +2977,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
           if (AC) { playCtx = new AC({ sampleRate }); activeAudioCtx = playCtx; }
         } catch (_) {}
       }
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         if (!value || !value.length) continue;
-        rawChunks.push(value); totalBytes += value.length;
-
+        rawChunks.push(value);
+        totalBytes += value.length;
         if (ttfa === null && (fmt !== "wav" || totalBytes > 44)) {
           ttfa = (performance.now() - tStart) / 1000;
-          setMetrics([["Mode", "Stream"], ["Format", fmt.toUpperCase()], ["Chunks", chunkCount], ["TTFA", `${ttfa.toFixed(2)}s`]]);
-          setStatus(fmt === "wav" ? `First chunk arrived (TTFA ${ttfa.toFixed(2)}s) — playing live…` : `First chunk arrived (TTFA ${ttfa.toFixed(2)}s) — buffering remaining chunks…`);
+          setMetrics([["TTFA", ttfa.toFixed(2) + "s"], [IS_ZH ? "分块" : "Chunks", chunkCount]]);
+          setStatus(IS_ZH ? ("首句到达（TTFA " + ttfa.toFixed(2) + "s），正在播放…") : ("First chunk (TTFA " + ttfa.toFixed(2) + "s)…"));
         }
-
         if (playCtx && fmt === "wav") {
           let pcmSlice = value;
           if (!headerConsumed) {
@@ -1947,80 +3012,105 @@ HTML_PAGE = r"""<!DOCTYPE html>
           }
         }
       }
-
       const totalSec = (performance.now() - tStart) / 1000;
       const merged = concatUint8(rawChunks);
       const finalBytes = fmt === "wav" ? finalizeWavHeader(merged) : merged;
       const mimeMap = { wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg" };
       const blob = new Blob([finalBytes], { type: mimeMap[fmt] || "application/octet-stream" });
-
-      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-      currentBlobUrl = URL.createObjectURL(blob);
-      audioPlayer.src = currentBlobUrl;
+      const url = URL.createObjectURL(blob);
+      currentBlobUrl = url;
+      const filename = charId + "_" + emotion + "_stream." + fmt;
+      loadIntoPlayer(url, filename);
       if (fmt !== "wav" || !playCtx) audioPlayer.play().catch(() => {});
-
-      downloadLink.href = currentBlobUrl;
-      downloadLink.download = `${charId}_${emotion}_stream.${fmt}`;
-      downloadLink.classList.remove("disabled");
-
-      const metrics = [["Mode", "Stream"], ["Format", fmt.toUpperCase()], ["Chunks", chunkCount], ["TTFA", ttfa != null ? `${ttfa.toFixed(2)}s` : "-"], ["Total", `${totalSec.toFixed(2)}s`]];
-      if (fmt === "wav" && totalPcmSamples > 0) metrics.push(["Duration", `${(totalPcmSamples / sampleRate).toFixed(2)}s`]);
-      metrics.push(["Size", `${(finalBytes.length / 1024).toFixed(1)} KB`]);
-      setMetrics(metrics);
-      setStatus(`Stream complete · ${charId} · loaded into player for replay & download.`, "ok");
+      const durStr = (fmt === "wav" && totalPcmSamples > 0) ? ((totalPcmSamples / sampleRate).toFixed(2) + "s") : "-";
+      setMetrics([
+        ["TTFA", ttfa != null ? (ttfa.toFixed(2) + "s") : "-"],
+        [IS_ZH ? "分块" : "Chunks", chunkCount],
+        [IS_ZH ? "耗时" : "Total", totalSec.toFixed(2) + "s"],
+        [IS_ZH ? "大小" : "Size", (finalBytes.length / 1024).toFixed(1) + " KB"],
+      ]);
+      pushHistory({ url, filename, charId, emotion, fmt, dur: durStr, previewText: previewText.slice(0, 32), time: fmtNow() });
+      setStatus(IS_ZH ? "流式生成完成。" : "Stream complete.", "ok");
     }
 
+    // Generate
     genBtn.addEventListener("click", async () => {
-      const text = textInput.value.trim(); if (!text) { setStatus("Enter target text first.", "err"); return; }
-      const fmt = formatSelect.value, isStream = streamToggle.checked;
+      const text = textInput.value.trim();
+      if (!text) {
+        activateTab("target");
+        textInput.focus();
+        setStatus(IS_ZH ? "请先输入要合成的日文台词。" : "Enter target dialogue first.", "err");
+        return;
+      }
       const payload = {
-        character: charSelect.value, text, emotion: emotionSelect.value,
-        response_format: fmt, speed: Number(speedRange.value),
-        stream: isStream, save_file: !isStream && saveToggle.checked,
+        character: charSelect.value,
+        text,
+        emotion: emotionSelect.value,
+        response_format: selectedFormat,
+        speed: Number(speedRange.value),
+        stream: isStreaming,
+        save_file: !isStreaming && isSaveFile,
       };
       if (seedInput.value.trim() !== "") payload.seed = Number(seedInput.value.trim());
       if (overrideAudioB64) {
         const refTxt = overridePromptText.value.trim();
-        if (!refTxt) { setStatus("Enter the matching reference transcript for the override audio.", "err"); return; }
+        if (!refTxt) { refModal.showModal(); setStatus(IS_ZH ? "使用临时参考音频时请填写对应参考文本。" : "Enter matching transcript for override audio.", "err"); return; }
         payload.override_ref_audio_b64 = overrideAudioB64;
         payload.override_ref_filename = overrideAudioName || "override.wav";
         payload.override_prompt_text = refTxt;
       }
-      genBtn.disabled = true; genBtn.textContent = isStream ? "Streaming…" : "Synthesizing…";
+      genBtn.disabled = true;
+      genBtn.classList.add("is-busy");
+      genBtn.textContent = isStreaming ? (IS_ZH ? "流式生成中…" : "Streaming…") : (IS_ZH ? "正在合成…" : "Synthesizing…");
       setMetrics([]);
-      setStatus(isStream ? "Opening stream, waiting for first chunk…" : "Running inference…");
+      setStatus(isStreaming ? (IS_ZH ? "等待首句生成…" : "Waiting for first chunk…") : (IS_ZH ? "正在推理…" : "Running inference…"));
       const tStart = performance.now();
-
       try {
         const res = await fetch("/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || `HTTP ${res.status}`); }
-        if (isStream) {
-          await handleStreamResponse(res, fmt, payload.character, payload.emotion, tStart);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || ("HTTP " + res.status));
+        }
+        if (isStreaming) {
+          await handleStreamResponse(res, selectedFormat, payload.character, payload.emotion, text, tStart);
         } else {
           const blob = await res.blob();
-          if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-          currentBlobUrl = URL.createObjectURL(blob);
+          const url = URL.createObjectURL(blob);
+          currentBlobUrl = url;
           const usedChar = res.headers.get("X-Character") || payload.character;
-          const usedFmt = res.headers.get("X-Format") || fmt;
+          const usedFmt = res.headers.get("X-Format") || selectedFormat;
           const elapsed = res.headers.get("X-Elapsed-Seconds") || "?";
           const dur = res.headers.get("X-Duration-Seconds") || "?";
           const tier = res.headers.get("X-Hit-Tier") || "?";
           const maxSil = res.headers.get("X-Max-Silence-Sec") || "?";
           const usedSeed = res.headers.get("X-Seed") || "?";
+          const saved = res.headers.get("X-Saved") === "true";
           const savedPath = res.headers.get("X-Saved-Path") ? decodeURIComponent(res.headers.get("X-Saved-Path")) : "";
-          audioPlayer.src = currentBlobUrl; audioPlayer.play().catch(() => {});
-          downloadLink.href = currentBlobUrl;
-          downloadLink.download = savedPath ? savedPath.split(/[/\\]/).pop() : `${usedChar}_${payload.emotion}_${usedSeed}.${usedFmt}`;
-          downloadLink.classList.remove("disabled");
-          setMetrics([["Format", usedFmt.toUpperCase()], ["Elapsed", `${elapsed}s`], ["Duration", `${dur}s`], ["Tier", tier], ["Max Sil", `${maxSil}s`], ["Seed", usedSeed]]);
-          setStatus(savedPath ? `OK · Saved: ${savedPath}` : "OK · Streamed without saving to disk", "ok");
+          const parts = savedPath ? savedPath.split(/[/\\]/) : [];
+          const filename = parts.length ? parts[parts.length - 1] : (usedChar + "_" + payload.emotion + "_" + usedSeed + "." + usedFmt);
+          loadIntoPlayer(url, filename);
+          audioPlayer.play().catch(() => {});
+          setMetrics([
+            [IS_ZH ? "耗时" : "Total", elapsed + "s"],
+            [IS_ZH ? "时长" : "Duration", dur + "s"],
+            ["Tier", tier],
+            [IS_ZH ? "静音" : "Max Sil", maxSil + "s"],
+            [IS_ZH ? "大小" : "Size", (blob.size / 1024).toFixed(1) + " KB"],
+          ]);
+          pushHistory({ url, filename, charId: usedChar, emotion: payload.emotion, fmt: usedFmt, dur: dur + "s", previewText: text.slice(0, 32), time: fmtNow() });
+          setStatus(saved && savedPath ? ((IS_ZH ? "已保存：" : "Saved: ") + savedPath) : (IS_ZH ? "完成（未落盘）。" : "Done (not saved to disk)."), "ok");
         }
         refreshHealth();
-      } catch (err) { setStatus(`Error: ${err.message}`, "err"); }
-      finally { genBtn.disabled = false; syncControlState(); }
+      } catch (err) {
+        setStatus((IS_ZH ? "失败：" : "Error: ") + err.message, "err");
+      } finally {
+        genBtn.disabled = false;
+        genBtn.classList.remove("is-busy");
+        syncParamsUI();
+      }
     });
 
-    syncControlState();
+    syncParamsUI();
     refreshHealth();
     loadCharacters();
     loadTranslateDefaults();
